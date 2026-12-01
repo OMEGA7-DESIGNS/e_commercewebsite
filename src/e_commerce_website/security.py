@@ -1,3 +1,4 @@
+import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -66,6 +67,9 @@ class SecurityService:
         configured_emails = {
             item.strip().lower()
             for item in settings.admin_emails.split(",")
+        configured_emails = {
+            item.strip().lower()
+            for item in os.getenv("ADMIN_EMAILS", "").split(",")
             if item.strip()
         }
         if email.lower() not in configured_emails:
@@ -76,6 +80,7 @@ class SecurityService:
             if settings.admin_bootstrap_key
             else ""
         )
+        expected_key = os.getenv("ADMIN_BOOTSTRAP_KEY")
         if not expected_key:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -91,6 +96,12 @@ class SecurityService:
     @staticmethod
     def _get_jwt_secret() -> str:
         return get_settings().jwt_secret_key.get_secret_value()
+        secret = os.getenv("JWT_SECRET_KEY")
+        if not secret or len(secret) < 32:
+            raise RuntimeError(
+                "JWT_SECRET_KEY must be configured with at least 32 characters"
+            )
+        return secret
 
 
 @lru_cache

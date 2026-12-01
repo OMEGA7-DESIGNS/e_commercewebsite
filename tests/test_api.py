@@ -28,6 +28,10 @@ def test_normalize_database_url(database_url: str, expected_url: str) -> None:
     assert normalize_database_url(database_url) == expected_url
 
 
+from e_commerce_website.database import get_engine, get_session_factory
+from e_commerce_website.main import app
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     database_path = (tmp_path / "test.db").as_posix()

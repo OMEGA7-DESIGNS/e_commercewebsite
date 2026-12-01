@@ -37,6 +37,11 @@ products requires an admin account.
    ```powershell
    uv sync
    uv run uvicorn e_commerce_website.main:app --reload
+5. Install dependencies and start the API:
+
+   ```powershell
+   uv sync
+   uv run --env-file .env uvicorn e_commerce_website.main:app --reload
    ```
 
 The API docs are available at `http://127.0.0.1:8000/docs`. Register and log in
