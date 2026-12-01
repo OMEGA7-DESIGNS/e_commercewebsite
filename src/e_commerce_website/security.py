@@ -1,0 +1,114 @@
+import os
+import secrets
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt.exceptions import InvalidTokenError
+from pwdlib import PasswordHash
+from sqlalchemy.orm import Session
+
+from .database import get_db
+from .models import User
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class SecurityService:
+    def __init__(self) -> None:
+        self._password_hash = PasswordHash.recommended()
+
+    def hash_password(self, password: str) -> str:
+        return self._password_hash.hash(password)
+
+    def verify_password(self, password: str, hashed_password: str) -> bool:
+        return self._password_hash.verify(password, hashed_password)
+
+    def create_access_token(self, user_id: int) -> str:
+        expires_at = datetime.now(UTC) + timedelta(minutes=30)
+        return jwt.encode(
+            {"sub": str(user_id), "exp": expires_at},
+            self._get_jwt_secret(),
+            algorithm="HS256",
+        )
+
+    def authenticate(
+        self,
+        credentials: HTTPAuthorizationCredentials | None,
+        db: Session,
+    ) -> User:
+        unauthorized = HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing access token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+        if credentials is None:
+            raise unauthorized
+        try:
+            payload = jwt.decode(
+                credentials.credentials,
+                self._get_jwt_secret(),
+                algorithms=["HS256"],
+            )
+            user_id = int(payload["sub"])
+        except (InvalidTokenError, KeyError, TypeError, ValueError):
+            raise unauthorized from None
+
+        user = db.get(User, user_id)
+        if user is None:
+            raise unauthorized
+        return user
+
+    def is_admin_registration(self, email: str, admin_key: str | None) -> bool:
+        configured_emails = {
+            item.strip().lower()
+            for item in os.getenv("ADMIN_EMAILS", "").split(",")
+            if item.strip()
+        }
+        if email.lower() not in configured_emails:
+            return False
+
+        expected_key = os.getenv("ADMIN_BOOTSTRAP_KEY")
+        if not expected_key:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Admin registration is not configured",
+            )
+        if not admin_key or not secrets.compare_digest(admin_key, expected_key):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="A valid admin bootstrap key is required",
+            )
+        return True
+
+    @staticmethod
+    def _get_jwt_secret() -> str:
+        secret = os.getenv("JWT_SECRET_KEY")
+        if not secret or len(secret) < 32:
+            raise RuntimeError(
+                "JWT_SECRET_KEY must be configured with at least 32 characters"
+            )
+        return secret
+
+
+@lru_cache
+def get_security_service() -> SecurityService:
+    return SecurityService()
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    return get_security_service().authenticate(credentials, db)
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access is required",
+        )
+    return user
