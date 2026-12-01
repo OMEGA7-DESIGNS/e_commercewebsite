@@ -7,6 +7,8 @@ products requires an admin account.
 ## Code structure
 
 - `models.py` defines the SQLAlchemy `User` and `Product` models.
+- `config.py` loads and validates application settings from `.env` and the
+  process environment.
 - `services.py` contains the `AuthService` and `ProductService` business logic.
 - `security.py` encapsulates password hashing, JWT handling, and admin bootstrap
   rules in `SecurityService`.
@@ -29,6 +31,12 @@ products requires an admin account.
    `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 4. An email in `ADMIN_EMAILS` can register as an admin only when the matching
    `admin_key` is provided during registration.
+5. Install dependencies and start the API. Settings are loaded from `.env`
+   automatically:
+
+   ```powershell
+   uv sync
+   uv run uvicorn e_commerce_website.main:app --reload
 5. Install dependencies and start the API:
 
    ```powershell

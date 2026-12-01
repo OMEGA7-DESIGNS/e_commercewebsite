@@ -10,6 +10,7 @@ from jwt.exceptions import InvalidTokenError
 from pwdlib import PasswordHash
 from sqlalchemy.orm import Session
 
+from .config import get_settings
 from .database import get_db
 from .models import User
 
@@ -62,6 +63,10 @@ class SecurityService:
         return user
 
     def is_admin_registration(self, email: str, admin_key: str | None) -> bool:
+        settings = get_settings()
+        configured_emails = {
+            item.strip().lower()
+            for item in settings.admin_emails.split(",")
         configured_emails = {
             item.strip().lower()
             for item in os.getenv("ADMIN_EMAILS", "").split(",")
@@ -70,6 +75,11 @@ class SecurityService:
         if email.lower() not in configured_emails:
             return False
 
+        expected_key = (
+            settings.admin_bootstrap_key.get_secret_value()
+            if settings.admin_bootstrap_key
+            else ""
+        )
         expected_key = os.getenv("ADMIN_BOOTSTRAP_KEY")
         if not expected_key:
             raise HTTPException(
@@ -85,6 +95,7 @@ class SecurityService:
 
     @staticmethod
     def _get_jwt_secret() -> str:
+        return get_settings().jwt_secret_key.get_secret_value()
         secret = os.getenv("JWT_SECRET_KEY")
         if not secret or len(secret) < 32:
             raise RuntimeError(

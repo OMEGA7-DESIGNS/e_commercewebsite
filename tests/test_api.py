@@ -1,6 +1,33 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from e_commerce_website.config import get_settings
+from e_commerce_website.database import (
+    get_engine,
+    get_session_factory,
+    normalize_database_url,
+)
+from e_commerce_website.main import app
+
+
+@pytest.mark.parametrize(
+    ("database_url", "expected_url"),
+    [
+        (
+            "postgresql://user:password@localhost/ecommerce",
+            "postgresql+psycopg://user:password@localhost/ecommerce",
+        ),
+        (
+            "postgresql+asyncpg://user:password@localhost/ecommerce",
+            "postgresql+psycopg://user:password@localhost/ecommerce",
+        ),
+        ("sqlite:///./ecommerce.db", "sqlite:///./ecommerce.db"),
+    ],
+)
+def test_normalize_database_url(database_url: str, expected_url: str) -> None:
+    assert normalize_database_url(database_url) == expected_url
+
+
 from e_commerce_website.database import get_engine, get_session_factory
 from e_commerce_website.main import app
 
@@ -12,6 +39,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-at-least-32-characters")
     monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
     monkeypatch.setenv("ADMIN_BOOTSTRAP_KEY", "test-admin-key")
+    get_settings.cache_clear()
     get_session_factory.cache_clear()
     get_engine.cache_clear()
 
@@ -20,6 +48,7 @@ def client(tmp_path, monkeypatch):
 
     get_session_factory.cache_clear()
     get_engine.cache_clear()
+    get_settings.cache_clear()
 
 
 def register_admin(client: TestClient) -> str:
