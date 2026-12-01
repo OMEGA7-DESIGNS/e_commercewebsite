@@ -1,11 +1,26 @@
+import logging
+import secrets
+import smtplib
+from datetime import UTC, datetime, timedelta
+from hmac import compare_digest
+
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .models import Product, User
-from .schemas import LoginRequest, ProductCreate, ProductUpdate, RegisterRequest
+from .email_service import SMTPEmailService
+from .models import PasswordResetCode, Product, User
+from .schemas import (
+    LoginRequest,
+    PasswordResetConfirm,
+    ProductCreate,
+    ProductUpdate,
+    RegisterRequest,
+)
 from .security import SecurityService
+
+logger = logging.getLogger(__name__)
 
 
 class AuthService:
@@ -55,6 +70,124 @@ class AuthService:
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists",
+        )
+
+
+class PasswordResetService:
+    CODE_TTL = timedelta(minutes=10)
+    REQUEST_COOLDOWN = timedelta(minutes=1)
+    MAX_ATTEMPTS = 5
+
+    def __init__(
+        self,
+        db: Session,
+        security: SecurityService,
+        email_service: SMTPEmailService,
+    ) -> None:
+        self._db = db
+        self._security = security
+        self._email_service = email_service
+
+    def request_code(self, email: str) -> None:
+        try:
+            self._email_service.validate_configuration()
+        except RuntimeError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Password reset email is not configured",
+            ) from None
+
+        normalized_email = email.strip().lower()
+        user = self._db.scalar(
+            select(User).where(User.email == normalized_email).with_for_update()
+        )
+        if user is None:
+            return
+
+        now = datetime.now(UTC)
+        latest_code = self._db.scalar(
+            select(PasswordResetCode)
+            .where(PasswordResetCode.user_id == user.id)
+            .order_by(PasswordResetCode.created_at.desc())
+            .limit(1)
+        )
+        if (
+            latest_code is not None
+            and now - self._as_utc(latest_code.created_at) < self.REQUEST_COOLDOWN
+        ):
+            return
+
+        self._db.execute(
+            delete(PasswordResetCode).where(PasswordResetCode.user_id == user.id)
+        )
+
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        reset_code = PasswordResetCode(
+            user_id=user.id,
+            code_hash=self._security.hash_password_reset_code(normalized_email, code),
+            expires_at=now + self.CODE_TTL,
+        )
+        self._db.add(reset_code)
+        self._db.commit()
+
+        try:
+            self._email_service.send_password_reset_code(normalized_email, code)
+        except (OSError, smtplib.SMTPException):
+            logger.exception("Could not deliver password reset email")
+            reset_code.consumed_at = datetime.now(UTC)
+            self._db.commit()
+
+    def reset_password(self, payload: PasswordResetConfirm) -> None:
+        email = str(payload.email).strip().lower()
+        user = self._db.scalar(select(User).where(User.email == email))
+        reset_code = None
+        if user is not None:
+            reset_code = self._db.scalar(
+                select(PasswordResetCode)
+                .where(
+                    PasswordResetCode.user_id == user.id,
+                    PasswordResetCode.consumed_at.is_(None),
+                )
+                .order_by(PasswordResetCode.created_at.desc())
+                .limit(1)
+                .with_for_update()
+            )
+
+        now = datetime.now(UTC)
+        if (
+            user is None
+            or reset_code is None
+            or self._as_utc(reset_code.expires_at) <= now
+            or reset_code.attempts >= self.MAX_ATTEMPTS
+        ):
+            raise self._invalid_code_error()
+
+        submitted_code = payload.code.get_secret_value()
+        expected_hash = self._security.hash_password_reset_code(email, submitted_code)
+        if not compare_digest(reset_code.code_hash, expected_hash):
+            reset_code.attempts += 1
+            if reset_code.attempts >= self.MAX_ATTEMPTS:
+                reset_code.consumed_at = now
+            self._db.commit()
+            raise self._invalid_code_error()
+
+        user.password_hash = self._security.hash_password(
+            payload.new_password.get_secret_value()
+        )
+        reset_code.consumed_at = now
+        self._db.commit()
+
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+    @staticmethod
+    def _invalid_code_error() -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset code",
         )
 
 
