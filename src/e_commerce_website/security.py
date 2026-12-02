@@ -1,4 +1,5 @@
-import os
+import hashlib
+import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -35,6 +36,21 @@ class SecurityService:
             algorithm="HS256",
         )
 
+    def hash_password_reset_code(self, email: str, code: str) -> str:
+        message = f"{email.strip().lower()}:{code}".encode()
+        return hmac.new(
+            self._get_jwt_secret().encode(),
+            message,
+            hashlib.sha256,
+        ).hexdigest()
+
+    def hash_refresh_token(self, token: str) -> str:
+        return hmac.new(
+            self._get_jwt_secret().encode(),
+            token.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+
     def authenticate(
         self,
         credentials: HTTPAuthorizationCredentials | None,
@@ -54,7 +70,7 @@ class SecurityService:
                 algorithms=["HS256"],
             )
             user_id = int(payload["sub"])
-        except (InvalidTokenError, KeyError, TypeError, ValueError):
+        except InvalidTokenError, KeyError, TypeError, ValueError:
             raise unauthorized from None
 
         user = db.get(User, user_id)
@@ -67,9 +83,6 @@ class SecurityService:
         configured_emails = {
             item.strip().lower()
             for item in settings.admin_emails.split(",")
-        configured_emails = {
-            item.strip().lower()
-            for item in os.getenv("ADMIN_EMAILS", "").split(",")
             if item.strip()
         }
         if email.lower() not in configured_emails:
@@ -80,7 +93,6 @@ class SecurityService:
             if settings.admin_bootstrap_key
             else ""
         )
-        expected_key = os.getenv("ADMIN_BOOTSTRAP_KEY")
         if not expected_key:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -96,12 +108,6 @@ class SecurityService:
     @staticmethod
     def _get_jwt_secret() -> str:
         return get_settings().jwt_secret_key.get_secret_value()
-        secret = os.getenv("JWT_SECRET_KEY")
-        if not secret or len(secret) < 32:
-            raise RuntimeError(
-                "JWT_SECRET_KEY must be configured with at least 32 characters"
-            )
-        return secret
 
 
 @lru_cache

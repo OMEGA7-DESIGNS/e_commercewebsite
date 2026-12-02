@@ -1,0 +1,54 @@
+import smtplib
+import ssl
+from email.message import EmailMessage
+
+from .config import Settings
+
+
+class SMTPEmailService:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def validate_configuration(self) -> None:
+        if not self._settings.smtp_host or not self._settings.mail_from_email:
+            raise RuntimeError(
+                "SMTP_HOST and MAIL_FROM_EMAIL must be configured for password resets"
+            )
+        username = (self._settings.smtp_username or "").strip()
+        password = (
+            self._settings.smtp_password.get_secret_value()
+            if self._settings.smtp_password
+            else ""
+        )
+        if bool(username) != bool(password):
+            raise RuntimeError(
+                "SMTP_USERNAME and SMTP_PASSWORD must be configured together"
+            )
+
+    def send_password_reset_code(self, recipient: str, code: str) -> None:
+        self.validate_configuration()
+        message = EmailMessage()
+        message["Subject"] = "Your password reset code"
+        message["From"] = self._settings.mail_from_email
+        message["To"] = recipient
+        message.set_content(
+            f"Your password reset code is {code}. "
+            "It expires in 10 minutes. If you did not request this, "
+            "you can ignore this email."
+        )
+
+        with smtplib.SMTP(
+            self._settings.smtp_host,
+            self._settings.smtp_port,
+            timeout=10,
+        ) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            username = (self._settings.smtp_username or "").strip()
+            password = (
+                self._settings.smtp_password.get_secret_value()
+                if self._settings.smtp_password
+                else ""
+            )
+            if username and password:
+                smtp.login(username, password)
+            smtp.send_message(message)

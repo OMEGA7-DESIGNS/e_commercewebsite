@@ -1,7 +1,16 @@
+import re
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 
 class RegisterRequest(BaseModel):
@@ -15,6 +24,29 @@ class LoginRequest(BaseModel):
     password: SecretStr = Field(repr=False)
 
 
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirm(BaseModel):
+    email: EmailStr
+    code: SecretStr = Field(repr=False)
+    new_password: SecretStr = Field(min_length=8, max_length=128, repr=False)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def validate_code(cls, value: str | SecretStr) -> str:
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        if not isinstance(value, str) or re.fullmatch(r"\d{6}", value) is None:
+            raise ValueError("Reset code must contain exactly six digits")
+        return value
+
+
+class PasswordResetResponse(BaseModel):
+    message: str
+
+
 class UserResponse(BaseModel):
     id: int
     email: EmailStr
@@ -26,7 +58,13 @@ class UserResponse(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
+    refresh_token: str = Field(repr=False)
+    expires_in: int
     token_type: str = "bearer"
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: SecretStr = Field(repr=False)
 
 
 class ProductCreate(BaseModel):
