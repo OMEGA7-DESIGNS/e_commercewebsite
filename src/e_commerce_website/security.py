@@ -44,6 +44,13 @@ class SecurityService:
             hashlib.sha256,
         ).hexdigest()
 
+    def hash_refresh_token(self, token: str) -> str:
+        return hmac.new(
+            self._get_jwt_secret().encode(),
+            token.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+
     def authenticate(
         self,
         credentials: HTTPAuthorizationCredentials | None,
@@ -63,7 +70,7 @@ class SecurityService:
                 algorithms=["HS256"],
             )
             user_id = int(payload["sub"])
-        except (InvalidTokenError, KeyError, TypeError, ValueError):
+        except InvalidTokenError, KeyError, TypeError, ValueError:
             raise unauthorized from None
 
         user = db.get(User, user_id)

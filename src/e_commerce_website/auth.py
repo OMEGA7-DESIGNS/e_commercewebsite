@@ -9,12 +9,13 @@ from .schemas import (
     PasswordResetConfirm,
     PasswordResetRequest,
     PasswordResetResponse,
+    RefreshTokenRequest,
     RegisterRequest,
     TokenResponse,
     UserResponse,
 )
 from .security import get_security_service
-from .services import AuthService, PasswordResetService
+from .services import AuthService, PasswordResetService, RefreshTokenService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -31,6 +32,12 @@ def get_password_reset_service(
         get_security_service(),
         SMTPEmailService(get_settings()),
     )
+
+
+def get_refresh_token_service(
+    db: Session = Depends(get_db),
+) -> RefreshTokenService:
+    return RefreshTokenService(db, get_security_service())
 
 
 @router.post(
@@ -50,7 +57,26 @@ def login(
     payload: LoginRequest,
     service: AuthService = Depends(get_auth_service),
 ) -> TokenResponse:
-    return TokenResponse(access_token=service.login(payload))
+    return service.login(payload)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_access_token(
+    payload: RefreshTokenRequest,
+    service: RefreshTokenService = Depends(get_refresh_token_service),
+) -> TokenResponse:
+    return service.rotate(payload)
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def logout(
+    payload: RefreshTokenRequest,
+    service: RefreshTokenService = Depends(get_refresh_token_service),
+) -> None:
+    service.revoke(payload)
 
 
 @router.post(
