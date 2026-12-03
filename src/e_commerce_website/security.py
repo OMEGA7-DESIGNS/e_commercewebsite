@@ -44,6 +44,14 @@ class SecurityService:
             hashlib.sha256,
         ).hexdigest()
 
+    def hash_email_verification_code(self, email: str, code: str) -> str:
+        message = f"email-verification:{email.strip().lower()}:{code}".encode()
+        return hmac.new(
+            self._get_jwt_secret().encode(),
+            message,
+            hashlib.sha256,
+        ).hexdigest()
+
     def hash_refresh_token(self, token: str) -> str:
         return hmac.new(
             self._get_jwt_secret().encode(),

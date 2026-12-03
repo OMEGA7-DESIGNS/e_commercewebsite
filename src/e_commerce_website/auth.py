@@ -5,6 +5,9 @@ from .config import get_settings
 from .database import get_db
 from .email_service import SMTPEmailService
 from .schemas import (
+    EmailVerificationConfirm,
+    EmailVerificationRequest,
+    EmailVerificationResponse,
     LoginRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
@@ -15,13 +18,36 @@ from .schemas import (
     UserResponse,
 )
 from .security import get_security_service
-from .services import AuthService, PasswordResetService, RefreshTokenService
+from .services import (
+    AuthService,
+    EmailVerificationService,
+    PasswordResetService,
+    RefreshTokenService,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
-    return AuthService(db, get_security_service())
+    return AuthService(
+        db,
+        get_security_service(),
+        EmailVerificationService(
+            db,
+            get_security_service(),
+            SMTPEmailService(get_settings()),
+        ),
+    )
+
+
+def get_email_verification_service(
+    db: Session = Depends(get_db),
+) -> EmailVerificationService:
+    return EmailVerificationService(
+        db,
+        get_security_service(),
+        SMTPEmailService(get_settings()),
+    )
 
 
 def get_password_reset_service(
@@ -58,6 +84,33 @@ def login(
     service: AuthService = Depends(get_auth_service),
 ) -> TokenResponse:
     return service.login(payload)
+
+
+@router.post(
+    "/email-verification/request",
+    response_model=EmailVerificationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def request_email_verification(
+    payload: EmailVerificationRequest,
+    service: EmailVerificationService = Depends(get_email_verification_service),
+) -> EmailVerificationResponse:
+    service.request_code(str(payload.email))
+    return EmailVerificationResponse(
+        message="If an unverified account exists for this email, a code will be sent."
+    )
+
+
+@router.post(
+    "/email-verification/confirm",
+    response_model=EmailVerificationResponse,
+)
+def confirm_email_verification(
+    payload: EmailVerificationConfirm,
+    service: EmailVerificationService = Depends(get_email_verification_service),
+) -> EmailVerificationResponse:
+    service.confirm(payload)
+    return EmailVerificationResponse(message="Email address verified.")
 
 
 @router.post("/refresh", response_model=TokenResponse)

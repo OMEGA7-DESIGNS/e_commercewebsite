@@ -7,12 +7,17 @@ products requires an admin account.
 ## Code structure
 
 - `models.py` defines the SQLAlchemy `User` and `Product` models.
+- `Category` groups products; products refer to a category with a nullable
+  foreign key.
 - `PasswordResetCode` stores only a keyed hash of each short-lived reset code.
+- New accounts must verify their email before logging in; existing accounts are
+  preserved as verified by the email-verification migration.
 - `config.py` loads and validates application settings from `.env` and the
   process environment.
-- `services.py` contains the `AuthService`, `PasswordResetService`, and
-  `ProductService` business logic.
+- `services.py` contains the authentication, category, and product business
+  logic.
 - `email_service.py` sends password reset codes through SMTP with STARTTLS.
+- `migrations/` contains Alembic schema migrations.
 - `security.py` encapsulates password hashing, JWT handling, and admin bootstrap
   rules in `SecurityService`.
 - `auth.py` and `routes.py` keep the FastAPI endpoints thin and delegate work to
@@ -41,11 +46,12 @@ products requires an admin account.
    app password rather than your regular account password.
 5. An email in `ADMIN_EMAILS` can register as an admin only when the matching
    `admin_key` is provided during registration.
-6. Install dependencies and start the API. Settings are loaded from `.env`
-   automatically:
+6. Install dependencies, apply database migrations, and start the API. Settings
+   are loaded from `.env` automatically:
 
    ```powershell
    uv sync
+   uv run alembic upgrade head
    uv run uvicorn e_commerce_website.main:app --reload
 5. Install dependencies and start the API:
 
@@ -61,12 +67,26 @@ operations.
 ## Endpoints
 
 - `POST /auth/register` and `POST /auth/login`
+- Registration sends a verification code; new users must verify their address
+  before they can log in.
+- `POST /auth/email-verification/request` sends or resends a verification code.
+- `POST /auth/email-verification/confirm` verifies the code and activates the
+  account. Codes expire after 30 minutes, allow five attempts, and are limited
+  to one request per minute.
+- `POST /auth/refresh` rotates a single-use refresh token to issue a new access
+  and refresh token; refresh tokens expire after 30 days.
+- `POST /auth/logout` revokes the refresh-token session.
 - `POST /auth/password-reset/request` sends a six-digit code to a registered
   account's email (the response does not reveal whether the account exists).
 - `POST /auth/password-reset/confirm` verifies the code and replaces the password.
 - `GET /products` and `GET /products/{product_id}` (public)
 - `POST /products`, `PATCH /products/{product_id}`, and
   `DELETE /products/{product_id}` (admin only)
+- `GET /products` is public and supports `search` (name/description),
+  `min_price`, `max_price`, `in_stock_only`, `category_id`, `offset`, and `limit`.
+- `GET /categories` and `GET /categories/{category_id}` are public;
+  `POST /categories`, `PATCH /categories/{category_id}`, and
+  `DELETE /categories/{category_id}` require an admin token.
 - `GET /health`
 
-This initial backend does not yet include carts, orders, or email verification.
+This initial backend does not yet include carts or orders.
