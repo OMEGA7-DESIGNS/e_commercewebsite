@@ -1,26 +1,58 @@
-from fastapi import APIRouter, Depends, Query, Response, status
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import Product, User
-from .schemas import ProductCreate, ProductResponse, ProductUpdate
+from .models import Category, Product, User
+from .schemas import (
+    CategoryCreate,
+    CategoryResponse,
+    CategoryUpdate,
+    ProductCreate,
+    ProductResponse,
+    ProductUpdate,
+)
 from .security import require_admin
-from .services import ProductService
+from .services import CategoryService, ProductService
 
 router = APIRouter(prefix="/products", tags=["products"])
+categories_router = APIRouter(prefix="/categories", tags=["categories"])
 
 
 def get_product_service(db: Session = Depends(get_db)) -> ProductService:
     return ProductService(db)
 
 
+def get_category_service(db: Session = Depends(get_db)) -> CategoryService:
+    return CategoryService(db)
+
+
 @router.get("", response_model=list[ProductResponse])
 def list_products(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
+    search: str | None = Query(default=None, max_length=100),
+    min_price: Decimal | None = Query(default=None, ge=0),
+    max_price: Decimal | None = Query(default=None, ge=0),
+    in_stock_only: bool = Query(default=False),
+    category_id: int | None = Query(default=None, ge=1),
     service: ProductService = Depends(get_product_service),
 ) -> list[Product]:
-    return service.list_products(offset, limit)
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="min_price cannot be greater than max_price",
+        )
+    return service.list_products(
+        offset=offset,
+        limit=limit,
+        search=search,
+        min_price=min_price,
+        max_price=max_price,
+        in_stock_only=in_stock_only,
+        category_id=category_id,
+    )
 
 
 @router.get("/{product_id}", response_model=ProductResponse)
@@ -65,4 +97,56 @@ def delete_product(
     _: User = Depends(require_admin),
 ) -> Response:
     service.delete_product(product_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@categories_router.get("", response_model=list[CategoryResponse])
+def list_categories(
+    service: CategoryService = Depends(get_category_service),
+) -> list[Category]:
+    return service.list_categories()
+
+
+@categories_router.get("/{category_id}", response_model=CategoryResponse)
+def get_category(
+    category_id: int,
+    service: CategoryService = Depends(get_category_service),
+) -> Category:
+    return service.get_category(category_id)
+
+
+@categories_router.post(
+    "",
+    response_model=CategoryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_category(
+    payload: CategoryCreate,
+    service: CategoryService = Depends(get_category_service),
+    _: User = Depends(require_admin),
+) -> Category:
+    return service.create_category(payload)
+
+
+@categories_router.patch("/{category_id}", response_model=CategoryResponse)
+def update_category(
+    category_id: int,
+    payload: CategoryUpdate,
+    service: CategoryService = Depends(get_category_service),
+    _: User = Depends(require_admin),
+) -> Category:
+    return service.update_category(category_id, payload)
+
+
+@categories_router.delete(
+    "/{category_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+def delete_category(
+    category_id: int,
+    service: CategoryService = Depends(get_category_service),
+    _: User = Depends(require_admin),
+) -> Response:
+    service.delete_category(category_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -24,6 +24,28 @@ class LoginRequest(BaseModel):
     password: SecretStr = Field(repr=False)
 
 
+class EmailVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailVerificationConfirm(BaseModel):
+    email: EmailStr
+    code: SecretStr = Field(repr=False)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def validate_code(cls, value: str | SecretStr) -> str:
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        if not isinstance(value, str) or re.fullmatch(r"\d{6}", value) is None:
+            raise ValueError("Verification code must contain exactly six digits")
+        return value
+
+
+class EmailVerificationResponse(BaseModel):
+    message: str
+
+
 class PasswordResetRequest(BaseModel):
     email: EmailStr
 
@@ -51,6 +73,7 @@ class UserResponse(BaseModel):
     id: int
     email: EmailStr
     is_admin: bool
+    is_verified: bool
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -70,6 +93,7 @@ class RefreshTokenRequest(BaseModel):
 class ProductCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = None
+    category_id: int | None = Field(default=None, ge=1)
     price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     stock: int = Field(default=0, ge=0)
 
@@ -77,6 +101,7 @@ class ProductCreate(BaseModel):
 class ProductUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
+    category_id: int | None = Field(default=None, ge=1)
     price: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
     stock: int | None = Field(default=None, ge=0)
 
@@ -94,8 +119,33 @@ class ProductResponse(BaseModel):
     id: int
     name: str
     description: str | None
+    category_id: int | None
     price: Decimal
     stock: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CategoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Category name cannot be blank")
+        return normalized
+
+
+class CategoryUpdate(CategoryCreate):
+    pass
+
+
+class CategoryResponse(BaseModel):
+    id: int
+    name: str
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
