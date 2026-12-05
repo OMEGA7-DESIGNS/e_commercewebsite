@@ -1,3 +1,5 @@
+"""SMTP email delivery for account verification and password recovery."""
+
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -6,10 +8,14 @@ from .config import Settings
 
 
 class SMTPEmailService:
+    """Validate SMTP configuration and send account-related email messages."""
+
     def __init__(self, settings: Settings) -> None:
+        """Store the settings used for SMTP connections and message metadata."""
         self._settings = settings
 
     def validate_configuration(self) -> None:
+        """Ensure required sender and consistent optional credentials are set."""
         if not self._settings.smtp_host or not self._settings.mail_from_email:
             raise RuntimeError(
                 "SMTP_HOST and MAIL_FROM_EMAIL must be configured for email delivery"
@@ -26,6 +32,7 @@ class SMTPEmailService:
             )
 
     def send_password_reset_code(self, recipient: str, code: str) -> None:
+        """Send a short-lived password-reset code to the account email."""
         self.validate_configuration()
         message = EmailMessage()
         message["Subject"] = "Your password reset code"
@@ -54,6 +61,7 @@ class SMTPEmailService:
             smtp.send_message(message)
 
     def send_email_verification_code(self, recipient: str, code: str) -> None:
+        """Send an email-verification code to a newly registered account."""
         self.validate_configuration()
         message = EmailMessage()
         message["Subject"] = "Verify your email address"

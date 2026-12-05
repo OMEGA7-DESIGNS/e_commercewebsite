@@ -1,3 +1,5 @@
+"""Typed application settings loaded from environment variables and .env."""
+
 from functools import lru_cache
 from pathlib import Path
 
@@ -8,6 +10,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
+    """Validated database, authentication, admin, and email configuration."""
+
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
@@ -27,4 +31,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Return the cached application settings instance."""
     return Settings()

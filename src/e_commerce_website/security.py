@@ -1,3 +1,5 @@
+"""Password, token, and authorization helpers for API requests."""
+
 import hashlib
 import hmac
 import secrets
@@ -19,16 +21,22 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class SecurityService:
+    """Provide password hashing, access-token, and keyed-hash operations."""
+
     def __init__(self) -> None:
+        """Initialize the recommended password-hashing implementation."""
         self._password_hash = PasswordHash.recommended()
 
     def hash_password(self, password: str) -> str:
+        """Return a secure password hash suitable for database storage."""
         return self._password_hash.hash(password)
 
     def verify_password(self, password: str, hashed_password: str) -> bool:
+        """Check a plaintext password against its stored hash."""
         return self._password_hash.verify(password, hashed_password)
 
     def create_access_token(self, user_id: int) -> str:
+        """Create a signed JWT access token for a user."""
         expires_at = datetime.now(UTC) + timedelta(minutes=30)
         return jwt.encode(
             {"sub": str(user_id), "exp": expires_at},
@@ -37,6 +45,7 @@ class SecurityService:
         )
 
     def hash_password_reset_code(self, email: str, code: str) -> str:
+        """Return a keyed hash for a password-reset code and email address."""
         message = f"{email.strip().lower()}:{code}".encode()
         return hmac.new(
             self._get_jwt_secret().encode(),
@@ -45,6 +54,7 @@ class SecurityService:
         ).hexdigest()
 
     def hash_email_verification_code(self, email: str, code: str) -> str:
+        """Return a keyed hash for an email-verification code and address."""
         message = f"email-verification:{email.strip().lower()}:{code}".encode()
         return hmac.new(
             self._get_jwt_secret().encode(),
@@ -53,6 +63,7 @@ class SecurityService:
         ).hexdigest()
 
     def hash_refresh_token(self, token: str) -> str:
+        """Return a keyed hash so refresh tokens need not be stored in plaintext."""
         return hmac.new(
             self._get_jwt_secret().encode(),
             token.encode(),
@@ -64,6 +75,7 @@ class SecurityService:
         credentials: HTTPAuthorizationCredentials | None,
         db: Session,
     ) -> User:
+        """Validate bearer credentials and return the authenticated user."""
         unauthorized = HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing access token",
@@ -87,6 +99,7 @@ class SecurityService:
         return user
 
     def is_admin_registration(self, email: str, admin_key: str | None) -> bool:
+        """Check whether configured admin credentials authorize registration."""
         settings = get_settings()
         configured_emails = {
             item.strip().lower()
@@ -115,11 +128,13 @@ class SecurityService:
 
     @staticmethod
     def _get_jwt_secret() -> str:
+        """Read the signing secret from validated application settings."""
         return get_settings().jwt_secret_key.get_secret_value()
 
 
 @lru_cache
 def get_security_service() -> SecurityService:
+    """Return the cached security-service instance."""
     return SecurityService()
 
 
@@ -127,10 +142,12 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
+    """Resolve the current authenticated user from the request bearer token."""
     return get_security_service().authenticate(credentials, db)
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:
+    """Require the current user to have administrator privileges."""
     if not user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

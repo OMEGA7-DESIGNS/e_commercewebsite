@@ -1,3 +1,5 @@
+"""Authentication, email verification, and account-recovery API routes."""
+
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
@@ -29,6 +31,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
+    """Build the authentication service and its email-verification dependency."""
     return AuthService(
         db,
         get_security_service(),
@@ -43,6 +46,7 @@ def get_auth_service(db: Session = Depends(get_db)) -> AuthService:
 def get_email_verification_service(
     db: Session = Depends(get_db),
 ) -> EmailVerificationService:
+    """Build the service that issues and confirms email-verification codes."""
     return EmailVerificationService(
         db,
         get_security_service(),
@@ -53,6 +57,7 @@ def get_email_verification_service(
 def get_password_reset_service(
     db: Session = Depends(get_db),
 ) -> PasswordResetService:
+    """Build the service that handles password-reset codes."""
     return PasswordResetService(
         db,
         get_security_service(),
@@ -63,6 +68,7 @@ def get_password_reset_service(
 def get_refresh_token_service(
     db: Session = Depends(get_db),
 ) -> RefreshTokenService:
+    """Build the service that issues, rotates, and revokes refresh tokens."""
     return RefreshTokenService(db, get_security_service())
 
 
@@ -75,6 +81,7 @@ def register(
     payload: RegisterRequest,
     service: AuthService = Depends(get_auth_service),
 ) -> UserResponse:
+    """Register a user and return the new account details."""
     return service.register(payload)
 
 
@@ -83,6 +90,7 @@ def login(
     payload: LoginRequest,
     service: AuthService = Depends(get_auth_service),
 ) -> TokenResponse:
+    """Authenticate a user and return access and refresh tokens."""
     return service.login(payload)
 
 
@@ -95,6 +103,7 @@ def request_email_verification(
     payload: EmailVerificationRequest,
     service: EmailVerificationService = Depends(get_email_verification_service),
 ) -> EmailVerificationResponse:
+    """Request an email-verification code without revealing account existence."""
     service.request_code(str(payload.email))
     return EmailVerificationResponse(
         message="If an unverified account exists for this email, a code will be sent."
@@ -109,6 +118,7 @@ def confirm_email_verification(
     payload: EmailVerificationConfirm,
     service: EmailVerificationService = Depends(get_email_verification_service),
 ) -> EmailVerificationResponse:
+    """Confirm an email-verification code and activate the account."""
     service.confirm(payload)
     return EmailVerificationResponse(message="Email address verified.")
 
@@ -118,6 +128,7 @@ def refresh_access_token(
     payload: RefreshTokenRequest,
     service: RefreshTokenService = Depends(get_refresh_token_service),
 ) -> TokenResponse:
+    """Rotate a refresh token and return a new token pair."""
     return service.rotate(payload)
 
 
@@ -129,6 +140,7 @@ def logout(
     payload: RefreshTokenRequest,
     service: RefreshTokenService = Depends(get_refresh_token_service),
 ) -> None:
+    """Revoke the refresh-token family associated with the submitted token."""
     service.revoke(payload)
 
 
@@ -141,6 +153,7 @@ def request_password_reset(
     payload: PasswordResetRequest,
     service: PasswordResetService = Depends(get_password_reset_service),
 ) -> PasswordResetResponse:
+    """Request a password-reset code without revealing account existence."""
     service.request_code(str(payload.email))
     return PasswordResetResponse(
         message="If an account exists for this email, a reset code will be sent."
@@ -155,5 +168,6 @@ def confirm_password_reset(
     payload: PasswordResetConfirm,
     service: PasswordResetService = Depends(get_password_reset_service),
 ) -> PasswordResetResponse:
+    """Validate a reset code, change the account password, and invalidate sessions."""
     service.reset_password(payload)
     return PasswordResetResponse(message="Password has been reset.")

@@ -16,6 +16,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Preserve existing accounts as verified and create verification-code storage."""
     bind = op.get_bind()
     tables = set(inspect(bind).get_table_names())
     if "users" not in tables:
@@ -75,6 +76,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Drop verification-code storage and the user verification-status column."""
     bind = op.get_bind()
     tables = set(inspect(bind).get_table_names())
     if "email_verification_codes" in tables:

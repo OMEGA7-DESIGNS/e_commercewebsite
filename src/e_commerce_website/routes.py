@@ -1,3 +1,5 @@
+"""Public product and category API routes."""
+
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -21,10 +23,12 @@ categories_router = APIRouter(prefix="/categories", tags=["categories"])
 
 
 def get_product_service(db: Session = Depends(get_db)) -> ProductService:
+    """Create the product service for the current request session."""
     return ProductService(db)
 
 
 def get_category_service(db: Session = Depends(get_db)) -> CategoryService:
+    """Create the category service for the current request session."""
     return CategoryService(db)
 
 
@@ -39,6 +43,7 @@ def list_products(
     category_id: int | None = Query(default=None, ge=1),
     service: ProductService = Depends(get_product_service),
 ) -> list[Product]:
+    """List products matching search, price, stock, and category filters."""
     if min_price is not None and max_price is not None and min_price > max_price:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -60,6 +65,7 @@ def get_product(
     product_id: int,
     service: ProductService = Depends(get_product_service),
 ) -> Product:
+    """Return one product by its identifier."""
     return service.get_product(product_id)
 
 
@@ -73,6 +79,7 @@ def create_product(
     service: ProductService = Depends(get_product_service),
     _: User = Depends(require_admin),
 ) -> Product:
+    """Create a product; administrator access is required."""
     return service.create_product(payload)
 
 
@@ -83,6 +90,7 @@ def update_product(
     service: ProductService = Depends(get_product_service),
     _: User = Depends(require_admin),
 ) -> Product:
+    """Update selected product fields; administrator access is required."""
     return service.update_product(product_id, payload)
 
 
@@ -96,6 +104,7 @@ def delete_product(
     service: ProductService = Depends(get_product_service),
     _: User = Depends(require_admin),
 ) -> Response:
+    """Delete a product; administrator access is required."""
     service.delete_product(product_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -104,6 +113,7 @@ def delete_product(
 def list_categories(
     service: CategoryService = Depends(get_category_service),
 ) -> list[Category]:
+    """Return all categories."""
     return service.list_categories()
 
 
@@ -112,6 +122,7 @@ def get_category(
     category_id: int,
     service: CategoryService = Depends(get_category_service),
 ) -> Category:
+    """Return one category by its identifier."""
     return service.get_category(category_id)
 
 
@@ -125,6 +136,7 @@ def create_category(
     service: CategoryService = Depends(get_category_service),
     _: User = Depends(require_admin),
 ) -> Category:
+    """Create a category; administrator access is required."""
     return service.create_category(payload)
 
 
@@ -135,6 +147,7 @@ def update_category(
     service: CategoryService = Depends(get_category_service),
     _: User = Depends(require_admin),
 ) -> Category:
+    """Rename a category; administrator access is required."""
     return service.update_category(category_id, payload)
 
 
@@ -148,5 +161,6 @@ def delete_category(
     service: CategoryService = Depends(get_category_service),
     _: User = Depends(require_admin),
 ) -> Response:
+    """Delete a category; administrator access is required."""
     service.delete_category(category_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
