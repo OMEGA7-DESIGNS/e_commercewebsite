@@ -1,3 +1,5 @@
+"""SQLAlchemy ORM models for users, tokens, product categories, and products."""
+
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -10,15 +12,20 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
+    """Base class that registers ORM models in shared SQLAlchemy metadata."""
+
     pass
 
 
 class User(Base):
+    """Represent a customer or administrator account."""
+
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -34,6 +41,8 @@ class User(Base):
 
 
 class PasswordResetCode(Base):
+    """Store a hashed, expiring, single-use password-reset code."""
+
     __tablename__ = "password_reset_codes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -52,6 +61,8 @@ class PasswordResetCode(Base):
 
 
 class EmailVerificationCode(Base):
+    """Store a hashed, expiring, single-use email-verification code."""
+
     __tablename__ = "email_verification_codes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -70,6 +81,8 @@ class EmailVerificationCode(Base):
 
 
 class RefreshToken(Base):
+    """Track a hashed refresh token and its rotation/revocation family."""
+
     __tablename__ = "refresh_tokens"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -88,6 +101,8 @@ class RefreshToken(Base):
 
 
 class Category(Base):
+    """Represent a named category used to organize products."""
+
     __tablename__ = "categories"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -98,6 +113,8 @@ class Category(Base):
 
 
 class Product(Base):
+    """Represent a catalog product with price, stock, and optional category."""
+
     __tablename__ = "products"
     __table_args__ = (
         CheckConstraint("price > 0", name="ck_products_price_positive"),
@@ -115,3 +132,43 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+
+
+class Cart(Base):
+    """Represent the persistent shopping cart owned by one user."""
+
+    __tablename__ = "carts"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_carts_user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class CartItem(Base):
+    """Represent a product and quantity stored in a user's cart."""
+
+    __tablename__ = "cart_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_cart_items_quantity_positive"),
+        UniqueConstraint(
+            "cart_id",
+            "product_id",
+            name="uq_cart_items_cart_id_product_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cart_id: Mapped[int] = mapped_column(
+        ForeignKey("carts.id", ondelete="CASCADE"), index=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer)

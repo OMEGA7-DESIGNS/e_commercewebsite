@@ -1,3 +1,5 @@
+"""Business logic for authentication, account recovery, and catalog operations."""
+
 import logging
 import secrets
 import smtplib
@@ -12,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from .email_service import SMTPEmailService
 from .models import (
+    Cart,
+    CartItem,
     Category,
     EmailVerificationCode,
     PasswordResetCode,
@@ -20,6 +24,10 @@ from .models import (
     User,
 )
 from .schemas import (
+    CartItemAdd,
+    CartItemResponse,
+    CartItemUpdate,
+    CartResponse,
     CategoryCreate,
     CategoryUpdate,
     EmailVerificationConfirm,
@@ -37,6 +45,8 @@ logger = logging.getLogger(__name__)
 
 
 class EmailVerificationService:
+    """Issue, validate, and consume account email-verification codes."""
+
     CODE_TTL = timedelta(minutes=30)
     REQUEST_COOLDOWN = timedelta(minutes=1)
     MAX_ATTEMPTS = 5
@@ -47,11 +57,13 @@ class EmailVerificationService:
         security: SecurityService,
         email_service: SMTPEmailService,
     ) -> None:
+        """Store dependencies used for code persistence, hashing, and delivery."""
         self._db = db
         self._security = security
         self._email_service = email_service
 
     def request_code(self, email: str) -> None:
+        """Send a code to an existing unverified account when eligible."""
         self._validate_email_configuration()
         normalized_email = email.strip().lower()
         user = self._db.scalar(
@@ -62,6 +74,7 @@ class EmailVerificationService:
         self.send_code(user)
 
     def send_code(self, user: User) -> None:
+        """Create and deliver a time-limited code while enforcing resend cooldown."""
         self._validate_email_configuration()
         now = datetime.now(UTC)
         latest_code = self._db.scalar(
@@ -105,6 +118,7 @@ class EmailVerificationService:
             ) from None
 
     def confirm(self, payload: EmailVerificationConfirm) -> None:
+        """Verify a submitted code and mark its account as verified."""
         email = str(payload.email).strip().lower()
         user = self._db.scalar(
             select(User).where(User.email == email).with_for_update()
@@ -155,6 +169,7 @@ class EmailVerificationService:
         self._db.commit()
 
     def _validate_email_configuration(self) -> None:
+        """Translate missing delivery configuration into an API service error."""
         try:
             self._email_service.validate_configuration()
         except RuntimeError:
@@ -165,12 +180,14 @@ class EmailVerificationService:
 
     @staticmethod
     def _as_utc(value: datetime) -> datetime:
+        """Normalize a database datetime to timezone-aware UTC."""
         if value.tzinfo is None:
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
 
     @staticmethod
     def _invalid_code_error() -> HTTPException:
+        """Build the generic error returned for invalid or expired codes."""
         return HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired email verification code",
@@ -178,17 +195,21 @@ class EmailVerificationService:
 
 
 class AuthService:
+    """Register accounts and authenticate verified users."""
+
     def __init__(
         self,
         db: Session,
         security: SecurityService,
         email_verification: EmailVerificationService,
     ) -> None:
+        """Store database, security, and verification dependencies."""
         self._db = db
         self._security = security
         self._email_verification = email_verification
 
     def register(self, payload: RegisterRequest) -> User:
+        """Create an account and send its initial email-verification code."""
         email = str(payload.email).strip().lower()
         existing_user = self._db.scalar(select(User).where(User.email == email))
         if existing_user is not None:
@@ -213,6 +234,7 @@ class AuthService:
         return user
 
     def login(self, payload: LoginRequest) -> TokenResponse:
+        """Validate credentials and issue tokens for a verified account."""
         email = str(payload.email).strip().lower()
         user = self._db.scalar(select(User).where(User.email == email))
         password = payload.password.get_secret_value()
@@ -233,6 +255,7 @@ class AuthService:
 
     @staticmethod
     def _duplicate_email_error() -> HTTPException:
+        """Build the conflict error used when an email is already registered."""
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists",
@@ -240,14 +263,18 @@ class AuthService:
 
 
 class RefreshTokenService:
+    """Issue, rotate, and revoke persistent refresh-token families."""
+
     TOKEN_TTL = timedelta(days=30)
     ACCESS_TOKEN_TTL_SECONDS = 30 * 60
 
     def __init__(self, db: Session, security: SecurityService) -> None:
+        """Store the database session and token-security dependency."""
         self._db = db
         self._security = security
 
     def issue(self, user_id: int) -> TokenResponse:
+        """Create the initial refresh token and associated access token."""
         refresh_token = secrets.token_urlsafe(48)
         now = datetime.now(UTC)
         token_record = RefreshToken(
@@ -261,6 +288,7 @@ class RefreshTokenService:
         return self._token_response(user_id, refresh_token)
 
     def rotate(self, payload: RefreshTokenRequest) -> TokenResponse:
+        """Consume a refresh token and issue its replacement in the same family."""
         token = payload.refresh_token.get_secret_value()
         token_record = self._db.scalar(
             select(RefreshToken)
@@ -300,6 +328,7 @@ class RefreshTokenService:
         return self._token_response(user.id, new_token)
 
     def revoke(self, payload: RefreshTokenRequest) -> None:
+        """Revoke all active tokens belonging to the submitted token family."""
         token_hash = self._security.hash_refresh_token(
             payload.refresh_token.get_secret_value()
         )
@@ -313,6 +342,7 @@ class RefreshTokenService:
             self._db.commit()
 
     def _revoke_family(self, family_id: str, revoked_at: datetime) -> None:
+        """Mark every active token in a family as revoked."""
         family_tokens = self._db.scalars(
             select(RefreshToken)
             .where(
@@ -325,6 +355,7 @@ class RefreshTokenService:
             token.revoked_at = revoked_at
 
     def _token_response(self, user_id: int, refresh_token: str) -> TokenResponse:
+        """Build a response containing a new access token and refresh token."""
         return TokenResponse(
             access_token=self._security.create_access_token(user_id),
             refresh_token=refresh_token,
@@ -333,12 +364,14 @@ class RefreshTokenService:
 
     @staticmethod
     def _as_utc(value: datetime) -> datetime:
+        """Normalize a database datetime to timezone-aware UTC."""
         if value.tzinfo is None:
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
 
     @staticmethod
     def _invalid_token_error() -> HTTPException:
+        """Build the generic error returned for invalid or expired tokens."""
         return HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired refresh token",
@@ -346,6 +379,8 @@ class RefreshTokenService:
 
 
 class PasswordResetService:
+    """Issue, validate, and consume password-reset codes."""
+
     CODE_TTL = timedelta(minutes=10)
     REQUEST_COOLDOWN = timedelta(minutes=1)
     MAX_ATTEMPTS = 5
@@ -356,11 +391,13 @@ class PasswordResetService:
         security: SecurityService,
         email_service: SMTPEmailService,
     ) -> None:
+        """Store database, security, and email-delivery dependencies."""
         self._db = db
         self._security = security
         self._email_service = email_service
 
     def request_code(self, email: str) -> None:
+        """Create and email a reset code without disclosing unknown accounts."""
         try:
             self._email_service.validate_configuration()
         except RuntimeError:
@@ -410,6 +447,7 @@ class PasswordResetService:
             self._db.commit()
 
     def reset_password(self, payload: PasswordResetConfirm) -> None:
+        """Validate a reset code, change the password, and revoke active sessions."""
         email = str(payload.email).strip().lower()
         user = self._db.scalar(select(User).where(User.email == email))
         reset_code = None
@@ -459,12 +497,14 @@ class PasswordResetService:
 
     @staticmethod
     def _as_utc(value: datetime) -> datetime:
+        """Normalize a database datetime to timezone-aware UTC."""
         if value.tzinfo is None:
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
 
     @staticmethod
     def _invalid_code_error() -> HTTPException:
+        """Build the generic error returned for invalid or expired codes."""
         return HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired password reset code",
@@ -472,7 +512,10 @@ class PasswordResetService:
 
 
 class ProductService:
+    """Query and manage products using the current database session."""
+
     def __init__(self, db: Session) -> None:
+        """Store the database session used by product operations."""
         self._db = db
 
     def list_products(
@@ -485,6 +528,7 @@ class ProductService:
         in_stock_only: bool,
         category_id: int | None,
     ) -> list[Product]:
+        """Return paginated products matching the supplied optional filters."""
         statement = select(Product)
         if search and search.strip():
             escaped_search = (
@@ -516,12 +560,14 @@ class ProductService:
         )
 
     def get_product(self, product_id: int) -> Product:
+        """Return a product by identifier or raise a not-found API error."""
         product = self._db.get(Product, product_id)
         if product is None:
             raise self._product_not_found_error()
         return product
 
     def create_product(self, payload: ProductCreate) -> Product:
+        """Validate the optional category and persist a new product."""
         self._validate_category(payload.category_id)
         product = Product(**payload.model_dump())
         self._db.add(product)
@@ -530,6 +576,7 @@ class ProductService:
         return product
 
     def update_product(self, product_id: int, payload: ProductUpdate) -> Product:
+        """Apply supplied product fields and persist the updated record."""
         product = self.get_product(product_id)
         changes = payload.model_dump(exclude_unset=True)
         if "category_id" in changes:
@@ -541,11 +588,14 @@ class ProductService:
         return product
 
     def delete_product(self, product_id: int) -> None:
+        """Delete the product with the supplied identifier."""
         product = self.get_product(product_id)
+        self._db.execute(delete(CartItem).where(CartItem.product_id == product_id))
         self._db.delete(product)
         self._db.commit()
 
     def _validate_category(self, category_id: int | None) -> None:
+        """Ensure a supplied category identifier refers to an existing category."""
         if category_id is not None and self._db.get(Category, category_id) is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -554,6 +604,7 @@ class ProductService:
 
     @staticmethod
     def _product_not_found_error() -> HTTPException:
+        """Build the not-found error used for missing products."""
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Product not found",
@@ -561,19 +612,25 @@ class ProductService:
 
 
 class CategoryService:
+    """Query and manage product categories using the current database session."""
+
     def __init__(self, db: Session) -> None:
+        """Store the database session used by category operations."""
         self._db = db
 
     def list_categories(self) -> list[Category]:
+        """Return all categories ordered by name."""
         return list(self._db.scalars(select(Category).order_by(Category.name)).all())
 
     def get_category(self, category_id: int) -> Category:
+        """Return a category by identifier or raise a not-found API error."""
         category = self._db.get(Category, category_id)
         if category is None:
             raise self._category_not_found_error()
         return category
 
     def create_category(self, payload: CategoryCreate) -> Category:
+        """Persist a category and translate duplicate names to a conflict error."""
         category = Category(name=payload.name)
         self._db.add(category)
         try:
@@ -589,6 +646,7 @@ class CategoryService:
         category_id: int,
         payload: CategoryUpdate,
     ) -> Category:
+        """Rename a category and translate duplicate names to a conflict error."""
         category = self.get_category(category_id)
         category.name = payload.name
         try:
@@ -600,6 +658,7 @@ class CategoryService:
         return category
 
     def delete_category(self, category_id: int) -> None:
+        """Delete a category and leave its products uncategorized."""
         category = self.get_category(category_id)
         self._db.execute(
             update(Product)
@@ -611,6 +670,7 @@ class CategoryService:
 
     @staticmethod
     def _category_not_found_error() -> HTTPException:
+        """Build the not-found error used for missing categories."""
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Category not found",
@@ -618,7 +678,186 @@ class CategoryService:
 
     @staticmethod
     def _duplicate_category_error() -> HTTPException:
+        """Build the conflict error used for duplicate category names."""
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A category with this name already exists",
+        )
+
+
+class CartService:
+    """Manage a user's cart and calculate totals from current product data."""
+
+    def __init__(self, db: Session) -> None:
+        """Store the database session used by cart operations."""
+        self._db = db
+
+    def get_cart(self, user_id: int) -> CartResponse:
+        """Return the user's cart, creating an empty cart on first access."""
+        cart = self._get_or_create_cart(user_id)
+        self._db.commit()
+        return self._build_response(cart.id)
+
+    def add_item(self, user_id: int, payload: CartItemAdd) -> CartResponse:
+        """Add a product quantity, incrementing an existing cart line."""
+        cart = self._get_or_create_cart(user_id)
+        product = self._get_product(payload.product_id)
+        cart_item = self._db.scalar(
+            select(CartItem).where(
+                CartItem.cart_id == cart.id,
+                CartItem.product_id == product.id,
+            )
+        )
+        new_quantity = payload.quantity
+        if cart_item is not None:
+            new_quantity += cart_item.quantity
+        self._validate_stock(product, new_quantity)
+
+        if cart_item is None:
+            self._db.add(
+                CartItem(
+                    cart_id=cart.id,
+                    product_id=product.id,
+                    quantity=new_quantity,
+                )
+            )
+        else:
+            cart_item.quantity = new_quantity
+
+        self._db.commit()
+        return self._build_response(cart.id)
+
+    def update_item(
+        self,
+        user_id: int,
+        product_id: int,
+        payload: CartItemUpdate,
+    ) -> CartResponse:
+        """Set a cart item's quantity after checking current product stock."""
+        cart = self._get_or_create_cart(user_id)
+        cart_item = self._db.scalar(
+            select(CartItem)
+            .where(
+                CartItem.cart_id == cart.id,
+                CartItem.product_id == product_id,
+            )
+            .with_for_update()
+        )
+        if cart_item is None:
+            raise self._cart_item_not_found_error()
+
+        product = self._get_product(product_id)
+        self._validate_stock(product, payload.quantity)
+        cart_item.quantity = payload.quantity
+        self._db.commit()
+        return self._build_response(cart.id)
+
+    def remove_item(self, user_id: int, product_id: int) -> None:
+        """Remove one product from the user's cart."""
+        cart = self._get_user_cart(user_id)
+        if cart is None:
+            raise self._cart_item_not_found_error()
+
+        cart_item = self._db.scalar(
+            select(CartItem).where(
+                CartItem.cart_id == cart.id,
+                CartItem.product_id == product_id,
+            )
+        )
+        if cart_item is None:
+            raise self._cart_item_not_found_error()
+
+        self._db.delete(cart_item)
+        self._db.commit()
+
+    def clear_cart(self, user_id: int) -> None:
+        """Remove all items from the user's cart, if one exists."""
+        cart = self._get_user_cart(user_id)
+        if cart is None:
+            return
+        self._db.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
+        self._db.commit()
+
+    def _get_or_create_cart(self, user_id: int) -> Cart:
+        """Find the user's cart or create one when first needed."""
+        cart = self._get_user_cart(user_id, lock=True)
+        if cart is not None:
+            return cart
+
+        cart = Cart(user_id=user_id)
+        self._db.add(cart)
+        try:
+            self._db.flush()
+        except IntegrityError:
+            self._db.rollback()
+            cart = self._get_user_cart(user_id, lock=True)
+            if cart is None:
+                raise
+        return cart
+
+    def _get_user_cart(self, user_id: int, lock: bool = False) -> Cart | None:
+        """Find a user's cart, optionally locking its row for an update."""
+        statement = select(Cart).where(Cart.user_id == user_id)
+        if lock:
+            statement = statement.with_for_update()
+        return self._db.scalar(statement)
+
+    def _get_product(self, product_id: int) -> Product:
+        """Find a product or raise a not-found API error."""
+        product = self._db.scalar(
+            select(Product).where(Product.id == product_id).with_for_update()
+        )
+        if product is None:
+            raise self._product_not_found_error()
+        return product
+
+    @staticmethod
+    def _validate_stock(product: Product, quantity: int) -> None:
+        """Reject a cart quantity that exceeds the product's current stock."""
+        if quantity > product.stock:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Requested quantity exceeds available stock",
+            )
+
+    def _build_response(self, cart_id: int) -> CartResponse:
+        """Build cart lines and subtotal using current product names and prices."""
+        rows = self._db.execute(
+            select(CartItem, Product)
+            .join(Product, Product.id == CartItem.product_id)
+            .where(CartItem.cart_id == cart_id)
+            .order_by(CartItem.id)
+        ).all()
+        items: list[CartItemResponse] = []
+        subtotal = Decimal("0.00")
+        for cart_item, product in rows:
+            line_total = product.price * cart_item.quantity
+            subtotal += line_total
+            items.append(
+                CartItemResponse(
+                    product_id=product.id,
+                    product_name=product.name,
+                    quantity=cart_item.quantity,
+                    unit_price=product.price,
+                    line_total=line_total,
+                    available_stock=product.stock,
+                    is_available=product.stock >= cart_item.quantity,
+                )
+            )
+        return CartResponse(items=items, subtotal=subtotal)
+
+    @staticmethod
+    def _product_not_found_error() -> HTTPException:
+        """Build the not-found error used when a cart product does not exist."""
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Product not found",
+        )
+
+    @staticmethod
+    def _cart_item_not_found_error() -> HTTPException:
+        """Build the not-found error used for missing cart items."""
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cart item not found",
         )

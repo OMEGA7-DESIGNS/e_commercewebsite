@@ -6,22 +6,24 @@ products requires an admin account.
 
 ## Code structure
 
-- `models.py` defines the SQLAlchemy `User` and `Product` models.
+- `models.py` defines the SQLAlchemy user, token, category, product, and cart
+  models.
 - `Category` groups products; products refer to a category with a nullable
   foreign key.
+- Each user has one persistent `Cart`; `CartItem` stores a product and quantity.
 - `PasswordResetCode` stores only a keyed hash of each short-lived reset code.
 - New accounts must verify their email before logging in; existing accounts are
   preserved as verified by the email-verification migration.
 - `config.py` loads and validates application settings from `.env` and the
   process environment.
-- `services.py` contains the authentication, category, and product business
-  logic.
+- `services.py` contains the authentication, category, product, and cart
+  business logic.
 - `email_service.py` sends password reset codes through SMTP with STARTTLS.
 - `migrations/` contains Alembic schema migrations.
 - `security.py` encapsulates password hashing, JWT handling, and admin bootstrap
   rules in `SecurityService`.
-- `auth.py` and `routes.py` keep the FastAPI endpoints thin and delegate work to
-  those services.
+- `auth.py`, `routes.py`, and `cart_routes.py` keep the FastAPI endpoints thin
+  and delegate work to those services.
 
 ## Run locally
 
@@ -87,6 +89,10 @@ operations.
 - `GET /categories` and `GET /categories/{category_id}` are public;
   `POST /categories`, `PATCH /categories/{category_id}`, and
   `DELETE /categories/{category_id}` require an admin token.
+- `GET /cart`, `POST /cart/items`, `PATCH /cart/items/{product_id}`,
+  `DELETE /cart/items/{product_id}`, and `DELETE /cart` require a user token.
+- Cart additions increment existing quantities. Cart updates check current
+  stock; cart totals use current product prices, and stock is not reserved.
 - `GET /health`
 
-This initial backend does not yet include carts or orders.
+This initial backend does not yet include checkout, orders, or payments.

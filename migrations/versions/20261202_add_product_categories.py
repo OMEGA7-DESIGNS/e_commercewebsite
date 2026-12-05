@@ -19,6 +19,7 @@ INDEX_NAME = "ix_products_category_id"
 
 
 def upgrade() -> None:
+    """Create categories and add the nullable product-to-category relationship."""
     bind = op.get_bind()
     inspector = inspect(bind)
     tables = set(inspector.get_table_names())
@@ -94,6 +95,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove the product category relationship and category table if present."""
     bind = op.get_bind()
     tables = set(inspect(bind).get_table_names())
     if "products" in tables:

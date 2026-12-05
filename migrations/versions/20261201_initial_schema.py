@@ -16,6 +16,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Create missing baseline account, product, reset-code, and token tables."""
     bind = op.get_bind()
     tables = set(inspect(bind).get_table_names())
 
@@ -103,4 +104,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Leave the baseline schema intact when reverting later migrations."""
     pass
