@@ -18,6 +18,7 @@ from .models import (
     CartItem,
     Category,
     EmailVerificationCode,
+    OrderItem,
     PasswordResetCode,
     Product,
     RefreshToken,
@@ -588,9 +589,14 @@ class ProductService:
         return product
 
     def delete_product(self, product_id: int) -> None:
-        """Delete the product with the supplied identifier."""
+        """Delete a product, clear cart lines, and retain order snapshots."""
         product = self.get_product(product_id)
         self._db.execute(delete(CartItem).where(CartItem.product_id == product_id))
+        self._db.execute(
+            update(OrderItem)
+            .where(OrderItem.product_id == product_id)
+            .values(product_id=None)
+        )
         self._db.delete(product)
         self._db.commit()
 

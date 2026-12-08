@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from .auth import router as auth_router
 from .cart_routes import cart_router
 from .database import create_tables
+from .order_routes import admin_orders_router, orders_router
 from .routes import categories_router, router as products_router
 
 
@@ -23,6 +24,8 @@ app.include_router(auth_router)
 app.include_router(products_router)
 app.include_router(categories_router)
 app.include_router(cart_router)
+app.include_router(orders_router)
+app.include_router(admin_orders_router)
 
 
 @app.get("/health", tags=["health"])
