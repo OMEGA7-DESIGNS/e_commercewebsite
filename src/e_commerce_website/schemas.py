@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -221,3 +222,75 @@ class CartResponse(BaseModel):
 
     items: list[CartItemResponse]
     subtotal: Decimal
+
+
+class ShippingAddress(BaseModel):
+    """Validate the delivery address captured as an order-time snapshot."""
+
+    recipient_name: str = Field(min_length=1, max_length=200)
+    phone: str | None = Field(default=None, max_length=40)
+    address_line_1: str = Field(min_length=1, max_length=255)
+    address_line_2: str | None = Field(default=None, max_length=255)
+    city: str = Field(min_length=1, max_length=100)
+    region: str = Field(min_length=1, max_length=100)
+    postal_code: str = Field(min_length=1, max_length=20)
+    country: str = Field(min_length=1, max_length=100)
+
+    @field_validator(
+        "recipient_name",
+        "address_line_1",
+        "city",
+        "region",
+        "postal_code",
+        "country",
+    )
+    @classmethod
+    def normalize_required_address_field(cls, value: str) -> str:
+        """Trim a required address value and reject whitespace-only input."""
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Address fields cannot be blank")
+        return normalized
+
+    @field_validator("phone", "address_line_2")
+    @classmethod
+    def normalize_optional_address_field(cls, value: str | None) -> str | None:
+        """Trim optional address values and normalize blanks to null."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class CheckoutRequest(BaseModel):
+    """Provide delivery details for placing the authenticated user's cart."""
+
+    shipping_address: ShippingAddress
+
+
+class OrderStatusUpdate(BaseModel):
+    """Restrict admin order progression to valid fulfillment statuses."""
+
+    status: Literal["processing", "shipped", "delivered"]
+
+
+class OrderItemResponse(BaseModel):
+    """Expose the immutable item details and calculated line total."""
+
+    product_id: int | None
+    product_name: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class OrderResponse(BaseModel):
+    """Return an order with its delivery and item snapshots."""
+
+    id: int
+    status: Literal["pending", "processing", "shipped", "delivered", "cancelled"]
+    payment_status: Literal["unpaid", "paid"]
+    shipping_address: ShippingAddress
+    items: list[OrderItemResponse]
+    total: Decimal
+    created_at: datetime
