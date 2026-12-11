@@ -6,8 +6,8 @@ products requires an admin account.
 
 ## Code structure
 
-- `models.py` defines the SQLAlchemy user, token, category, product, and cart
-  models.
+- `models.py` defines the SQLAlchemy user, token, category, product, cart, and
+  order models.
 - `Category` groups products; products refer to a category with a nullable
   foreign key.
 - Each user has one persistent `Cart`; `CartItem` stores a product and quantity.
@@ -17,13 +17,13 @@ products requires an admin account.
 - `config.py` loads and validates application settings from `.env` and the
   process environment.
 - `services.py` contains the authentication, category, product, and cart
-  business logic.
+  business logic; `order_service.py` handles transactional checkout and orders.
 - `email_service.py` sends password reset codes through SMTP with STARTTLS.
 - `migrations/` contains Alembic schema migrations.
 - `security.py` encapsulates password hashing, JWT handling, and admin bootstrap
   rules in `SecurityService`.
-- `auth.py`, `routes.py`, and `cart_routes.py` keep the FastAPI endpoints thin
-  and delegate work to those services.
+- `auth.py`, `routes.py`, `cart_routes.py`, and `order_routes.py` keep the
+  FastAPI endpoints thin and delegate work to those services.
 
 ## Run locally
 
@@ -93,6 +93,16 @@ operations.
   `DELETE /cart/items/{product_id}`, and `DELETE /cart` require a user token.
 - Cart additions increment existing quantities. Cart updates check current
   stock; cart totals use current product prices, and stock is not reserved.
+- `POST /orders/checkout` places an order from the signed-in user's cart,
+  snapshots its delivery address and item prices, decrements stock, and clears
+  the cart in one transaction. Orders start pending and unpaid.
+- `GET /orders` and `GET /orders/{order_id}` let users view their own orders;
+  `POST /orders/{order_id}/cancel` cancels a pending unpaid order and restores
+  stock.
+- Admins can view all orders with `GET /admin/orders`, record offline payment
+  with `POST /admin/orders/{order_id}/mark-paid`, and advance paid orders through
+  processing, shipped, and delivered with `PATCH /admin/orders/{order_id}/status`.
 - `GET /health`
 
-This initial backend does not yet include checkout, orders, or payments.
+Payment-provider integration, refunds, taxes, and shipping charges are not
+implemented yet.

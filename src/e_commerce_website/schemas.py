@@ -156,6 +156,7 @@ class ProductResponse(BaseModel):
     category_id: int | None
     price: Decimal
     stock: int
+    available_stock: int
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -288,9 +289,50 @@ class OrderResponse(BaseModel):
     """Return an order with its delivery and item snapshots."""
 
     id: int
-    status: Literal["pending", "processing", "shipped", "delivered", "cancelled"]
-    payment_status: Literal["unpaid", "paid"]
+    status: Literal[
+        "pending",
+        "processing",
+        "shipped",
+        "delivered",
+        "cancelled",
+        "expired",
+        "payment_review",
+    ]
+    payment_status: Literal["unpaid", "paid", "review", "refunded"]
     shipping_address: ShippingAddress
     items: list[OrderItemResponse]
+    currency: Literal["NGN"]
     total: Decimal
+    reservation_expires_at: datetime | None
+    payment_review_reason: str | None
     created_at: datetime
+
+
+class PaymentInitiationResponse(BaseModel):
+    """Return a Flutterwave hosted checkout link and its local reference."""
+
+    tx_ref: str
+    checkout_url: str
+    amount: Decimal
+    currency: Literal["NGN"]
+
+
+class PaymentReviewResolution(BaseModel):
+    """Select a safe admin action for a payment awaiting manual review."""
+
+    action: Literal["fulfill", "refunded"]
+
+
+class FlutterwaveWebhookData(BaseModel):
+    """Validate the transaction identifiers included in a payment webhook."""
+
+    id: int | str
+    tx_ref: str
+    status: str
+
+
+class FlutterwaveWebhookPayload(BaseModel):
+    """Validate a Flutterwave charge event used to locate a payment attempt."""
+
+    event: str
+    data: FlutterwaveWebhookData

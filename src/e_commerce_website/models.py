@@ -119,6 +119,14 @@ class Product(Base):
     __table_args__ = (
         CheckConstraint("price > 0", name="ck_products_price_positive"),
         CheckConstraint("stock >= 0", name="ck_products_stock_nonnegative"),
+        CheckConstraint(
+            "reserved_stock >= 0",
+            name="ck_products_reserved_stock_nonnegative",
+        ),
+        CheckConstraint(
+            "stock >= reserved_stock",
+            name="ck_products_reserved_stock_lte_stock",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -129,9 +137,17 @@ class Product(Base):
     )
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     stock: Mapped[int] = mapped_column(Integer, default=0)
+    reserved_stock: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+
+    @property
+    def available_stock(self) -> int:
+        """Return on-hand stock that is not held for pending orders."""
+        return self.stock - self.reserved_stock
 
 
 class Cart(Base):
@@ -180,11 +196,12 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'processing', 'shipped', 'delivered', 'cancelled')",
+            "status IN ('pending', 'processing', 'shipped', 'delivered', "
+            "'cancelled', 'expired', 'payment_review')",
             name="ck_orders_status",
         ),
         CheckConstraint(
-            "payment_status IN ('unpaid', 'paid')",
+            "payment_status IN ('unpaid', 'paid', 'review', 'refunded')",
             name="ck_orders_payment_status",
         ),
         CheckConstraint("total > 0", name="ck_orders_total_positive"),
@@ -202,7 +219,14 @@ class Order(Base):
     region: Mapped[str] = mapped_column(String(100))
     postal_code: Mapped[str] = mapped_column(String(20))
     country: Mapped[str] = mapped_column(String(100))
+    currency: Mapped[str] = mapped_column(String(3), default="NGN")
     total: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+    reservation_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    payment_review_reason: Mapped[str | None] = mapped_column(
+        String(255), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
@@ -227,3 +251,35 @@ class OrderItem(Base):
     product_name: Mapped[str] = mapped_column(String(200))
     quantity: Mapped[int] = mapped_column(Integer)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+
+
+class PaymentAttempt(Base):
+    """Track a Flutterwave checkout attempt and verified transaction details."""
+
+    __tablename__ = "payment_attempts"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('initiated', 'successful', 'failed', 'review')",
+            name="ck_payment_attempts_status",
+        ),
+        CheckConstraint("amount > 0", name="ck_payment_attempts_amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id", ondelete="CASCADE"), index=True
+    )
+    tx_ref: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    provider_transaction_id: Mapped[str | None] = mapped_column(
+        String(100), unique=True, nullable=True
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="NGN")
+    checkout_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="initiated")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
