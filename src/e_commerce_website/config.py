@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     mail_from_email: str | None = None
+    flutterwave_secret_key: SecretStr | None = None
+    flutterwave_webhook_secret_hash: SecretStr | None = None
+    flutterwave_redirect_url: str | None = None
 
 
 @lru_cache
