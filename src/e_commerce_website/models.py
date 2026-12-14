@@ -38,6 +38,15 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+    failed_login_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    lockout_level: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class PasswordResetCode(Base):
@@ -137,9 +146,7 @@ class Product(Base):
     )
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     stock: Mapped[int] = mapped_column(Integer, default=0)
-    reserved_stock: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0"
-    )
+    reserved_stock: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
@@ -154,14 +161,10 @@ class Cart(Base):
     """Represent the persistent shopping cart owned by one user."""
 
     __tablename__ = "carts"
-    __table_args__ = (
-        UniqueConstraint("user_id", name="uq_carts_user_id"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", name="uq_carts_user_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

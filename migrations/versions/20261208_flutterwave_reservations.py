@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import inspect
 
-revision = "20261208_flutterwave_reservations"
+revision = "20261208_flutterwave_resv"
 down_revision = "20261207_orders_checkout"
 branch_labels = None
 depends_on = None

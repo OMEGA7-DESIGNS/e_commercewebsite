@@ -106,7 +106,7 @@ class EmailVerificationService:
 
         try:
             self._email_service.send_email_verification_code(user.email, code)
-        except (OSError, smtplib.SMTPException):
+        except OSError, smtplib.SMTPException:
             logger.exception("Could not deliver email verification code")
             verification_code.consumed_at = datetime.now(UTC)
             self._db.commit()
@@ -198,6 +198,9 @@ class EmailVerificationService:
 class AuthService:
     """Register accounts and authenticate verified users."""
 
+    MAX_FAILED_ATTEMPTS = 5
+    LOCK_MINUTES = [30, 120, 1440]
+
     def __init__(
         self,
         db: Session,
@@ -218,11 +221,11 @@ class AuthService:
 
         admin_key = payload.admin_key.get_secret_value() if payload.admin_key else None
         user = User(
-            email=email,
-            password_hash=self._security.hash_password(
-                payload.password.get_secret_value()
-            ),
-            is_admin=self._security.is_admin_registration(email, admin_key),
+        email=email,
+        password_hash=self._security.hash_password(
+        payload.password.get_secret_value()
+        ),
+        is_admin=self._security.is_admin_registration(email, admin_key),
         )
         self._db.add(user)
         try:
@@ -235,24 +238,57 @@ class AuthService:
         return user
 
     def login(self, payload: LoginRequest) -> TokenResponse:
-        """Validate credentials and issue tokens for a verified account."""
+        """Validate credentials with progressive lockout and issue tokens."""
         email = str(payload.email).strip().lower()
-        user = self._db.scalar(select(User).where(User.email == email))
         password = payload.password.get_secret_value()
-        if user is None or not self._security.verify_password(
-            password, user.password_hash
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid email or password",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+        user = self._db.scalar(
+            select(User).where(User.email == email).with_for_update()
+        )
+
+        now = datetime.now(UTC)
+
+        if user is not None and user.locked_until is not None:
+            locked_until = self._as_utc(user.locked_until)
+            if locked_until > now:
+                retry_after = int((locked_until - now).total_seconds())
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many failed login attempts. Try again later.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+        if user is None:
+            self._security.verify_dummy_password(password)
+            raise self._invalid_credentials_error()
+
+        if not self._security.verify_password(password, user.password_hash):
+            user.failed_login_attempts += 1
+            if user.failed_login_attempts >= self.MAX_FAILED_ATTEMPTS:
+                level = min(user.lockout_level, len(self.LOCK_MINUTES) - 1)
+                user.locked_until = now + timedelta(minutes=self.LOCK_MINUTES[level])
+                user.lockout_level += 1
+                user.failed_login_attempts = 0
+            self._db.commit()  # commit BEFORE raising, or the count is lost
+            raise self._invalid_credentials_error()
+
+        user.failed_login_attempts = 0
+        user.lockout_level = 0
+        user.locked_until = None
+        self._db.commit()
+
         if not user.is_verified:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Verify your email address before logging in",
-            )
+        )
         return RefreshTokenService(self._db, self._security).issue(user.id)
+
+    @staticmethod
+    def _invalid_credentials_error() -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+    )
 
     @staticmethod
     def _duplicate_email_error() -> HTTPException:
@@ -261,6 +297,13 @@ class AuthService:
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists",
         )
+        
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
+        """Normalize a database datetime to timezone-aware UTC."""
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 class RefreshTokenService:
@@ -485,6 +528,9 @@ class PasswordResetService:
         user.password_hash = self._security.hash_password(
             payload.new_password.get_secret_value()
         )
+        user.failed_login_attempts = 0
+        user.lockout_level = 0
+        user.locked_until = None
         reset_code.consumed_at = now
         self._db.execute(
             update(RefreshToken)
