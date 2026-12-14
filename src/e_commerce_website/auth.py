@@ -1,10 +1,11 @@
 """Authentication, email verification, and account-recovery API routes."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, status, HTTPException
 from sqlalchemy.orm import Session
-
 from .config import get_settings
 from .database import get_db
+from datetime import datetime,timedelta
+from .models import User
 from .email_service import SMTPEmailService
 from .schemas import (
     EmailVerificationConfirm,

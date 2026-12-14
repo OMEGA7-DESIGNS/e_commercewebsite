@@ -26,10 +26,15 @@ class SecurityService:
     def __init__(self) -> None:
         """Initialize the recommended password-hashing implementation."""
         self._password_hash = PasswordHash.recommended()
+        self._dummy_hash = self._password_hash.hash("not-a-real-password")
 
     def hash_password(self, password: str) -> str:
         """Return a secure password hash suitable for database storage."""
         return self._password_hash.hash(password)
+
+    def verify_dummy_password(self, password: str) -> None:
+        """Spend the same time as a real check, for unknown emails."""
+        self._password_hash.verify(password, self._dummy_hash)
 
     def verify_password(self, password: str, hashed_password: str) -> bool:
         """Check a plaintext password against its stored hash."""
@@ -52,6 +57,7 @@ class SecurityService:
             message,
             hashlib.sha256,
         ).hexdigest()
+
 
     def hash_email_verification_code(self, email: str, code: str) -> str:
         """Return a keyed hash for an email-verification code and address."""
