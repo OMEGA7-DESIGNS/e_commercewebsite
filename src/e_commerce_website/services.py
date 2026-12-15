@@ -221,11 +221,11 @@ class AuthService:
 
         admin_key = payload.admin_key.get_secret_value() if payload.admin_key else None
         user = User(
-        email=email,
-        password_hash=self._security.hash_password(
-        payload.password.get_secret_value()
-        ),
-        is_admin=self._security.is_admin_registration(email, admin_key),
+            email=email,
+            password_hash=self._security.hash_password(
+                payload.password.get_secret_value()
+            ),
+            is_admin=self._security.is_admin_registration(email, admin_key),
         )
         self._db.add(user)
         try:
@@ -279,7 +279,7 @@ class AuthService:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Verify your email address before logging in",
-        )
+            )
         return RefreshTokenService(self._db, self._security).issue(user.id)
 
     @staticmethod
@@ -288,7 +288,7 @@ class AuthService:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
-    )
+        )
 
     @staticmethod
     def _duplicate_email_error() -> HTTPException:
@@ -297,7 +297,7 @@ class AuthService:
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists",
         )
-        
+
     @staticmethod
     def _as_utc(value: datetime) -> datetime:
         """Normalize a database datetime to timezone-aware UTC."""
