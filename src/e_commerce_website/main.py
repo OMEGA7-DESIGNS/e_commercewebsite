@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from .auth import router as auth_router
 from .cart_routes import cart_router
 from .database import create_tables
-from .order_routes import admin_orders_router, orders_router
+from .order_routes import admin_orders_router, orders_router, payment_router
 from .routes import categories_router, router as products_router
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -30,6 +30,7 @@ app.include_router(categories_router)
 app.include_router(cart_router)
 app.include_router(orders_router)
 app.include_router(admin_orders_router)
+app.include_router(payment_router)
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
