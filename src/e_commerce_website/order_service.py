@@ -76,6 +76,7 @@ def expire_reservations(db: Session, now: datetime | None = None) -> None:
     for order in expired_orders:
         order.status = "expired"
         order.payment_review_reason = "Payment reservation expired"
+        order.reservation_expires_at = None
     db.execute(
         update(PaymentAttempt)
         .where(
@@ -295,6 +296,8 @@ class OrderService:
             ) from error
 
         if transaction.status != "successful":
+            if attempt.status in {"successful", "review"}:
+                return {"status": "already_processed"}
             attempt.status = "failed"
             attempt.provider_transaction_id = transaction.transaction_id
             attempt.updated_at = datetime.now(UTC)
@@ -560,11 +563,22 @@ class OrderService:
         return self._build_response(order)
 
     def mark_paid(self, order_id: int) -> OrderResponse:
-        """Record manual payment for an order that is still pending."""
+        """Record manual payment and convert the reservation into a stock decrement."""
+        expire_reservations(self._db)
         order = self._get_order(order_id, lock=True)
-        if order.status != "pending" or order.payment_status != "unpaid":
+        now = datetime.now(UTC)
+        if (
+            order.status != "pending"
+            or order.payment_status != "unpaid"
+            or order.reservation_expires_at is None
+            or self._as_utc(order.reservation_expires_at) <= now
+        ):
             raise self._invalid_order_transition_error()
+        if not self._commit_reserved_inventory(order):
+            raise self._insufficient_stock_error("one or more ordered products")
         order.payment_status = "paid"
+        order.reservation_expires_at = None
+        order.payment_review_reason = None
         self._db.commit()
         return self._build_response(order)
 

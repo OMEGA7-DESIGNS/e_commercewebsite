@@ -1,16 +1,17 @@
 """Authenticated customer and administrator order API routes."""
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, status, Header
 from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import User
 from .order_service import OrderService
-from .schemas import CheckoutRequest, OrderResponse, OrderStatusUpdate
+from .schemas import CheckoutRequest, OrderResponse, OrderStatusUpdate, PaymentReviewResolution, PaymentInitiationResponse, FlutterwaveWebhookPayload
 from .security import get_current_user, require_admin
 
 orders_router = APIRouter(prefix="/orders", tags=["orders"])
 admin_orders_router = APIRouter(prefix="/admin/orders", tags=["admin orders"])
+payment_router = APIRouter(prefix="/payments", tags=["payments"])
 
 
 def get_order_service(db: Session = Depends(get_db)) -> OrderService:
@@ -96,3 +97,31 @@ def update_order_status(
 ) -> OrderResponse:
     """Advance a paid order to its next fulfillment status."""
     return service.update_status(order_id, payload)
+
+@orders_router.post("/{order_id}/pay", response_model=PaymentInitiationResponse)
+def pay_for_order(
+    order_id: int,
+    service: OrderService = Depends(get_order_service),
+    user: User = Depends(get_current_user),
+) -> PaymentInitiationResponse:
+    """Start a payment for the authenticated user's pending order."""
+    return service.initiate_payment(user.id, order_id)
+
+@payment_router.post("/{flutterwave/webhook")
+def flutterwave_webhook(
+    payload: FlutterwaveWebhookPayload,
+    verif_hash: str | None = Header(default=None, alias="verif-hash"),
+    service: OrderService = Depends(get_order_service),
+) -> dict[str, str]:
+    """Public endpoint: protected by the signature check, not by login."""
+    return service.handle_flutterwave_webhook(payload, verif_hash)
+
+@admin_orders_router.post("/{order_id}/resolve-payment", response_model=OrderResponse)
+def resolve_payment(
+    order_id: int,
+    payload: PaymentReviewResolution,
+    service: OrderService = Depends(get_order_service),
+    _: User = Depends(require_admin),
+) -> OrderResponse:
+    """Resolve an order held for payment review."""
+    return service.resolve_payment_review(order_id, payload)
