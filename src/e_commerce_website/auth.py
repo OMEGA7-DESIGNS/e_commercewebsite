@@ -1,6 +1,6 @@
 """Authentication, email verification, and account-recovery API routes."""
 
-from fastapi import APIRouter, Depends, status, HTTPException
+from fastapi import APIRouter, Depends, status, HTTPException, Request
 from sqlalchemy.orm import Session
 from .config import get_settings
 from .database import get_db
@@ -27,6 +27,7 @@ from .services import (
     PasswordResetService,
     RefreshTokenService,
 )
+from .rate_limiter import limiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -78,7 +79,9 @@ def get_refresh_token_service(
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("5/hour")
 def register(
+    request: Request,
     payload: RegisterRequest,
     service: AuthService = Depends(get_auth_service),
 ) -> UserResponse:
@@ -87,7 +90,9 @@ def register(
 
 
 @router.post("/login", response_model=TokenResponse)
+@limiter.limit("10/minute")
 def login(
+    request: Request,
     payload: LoginRequest,
     service: AuthService = Depends(get_auth_service),
 ) -> TokenResponse:
@@ -100,7 +105,9 @@ def login(
     response_model=EmailVerificationResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
+@limiter.limit("5/hour")
 def request_email_verification(
+    request: Request,
     payload: EmailVerificationRequest,
     service: EmailVerificationService = Depends(get_email_verification_service),
 ) -> EmailVerificationResponse:
@@ -115,7 +122,9 @@ def request_email_verification(
     "/email-verification/confirm",
     response_model=EmailVerificationResponse,
 )
+@limiter.limit("10/minute")
 def confirm_email_verification(
+    request: Request,
     payload: EmailVerificationConfirm,
     service: EmailVerificationService = Depends(get_email_verification_service),
 ) -> EmailVerificationResponse:
@@ -165,7 +174,9 @@ def request_password_reset(
     "/password-reset/confirm",
     response_model=PasswordResetResponse,
 )
+@limiter.limit("10/minute")
 def confirm_password_reset(
+    request: Request,
     payload: PasswordResetConfirm,
     service: PasswordResetService = Depends(get_password_reset_service),
 ) -> PasswordResetResponse:
