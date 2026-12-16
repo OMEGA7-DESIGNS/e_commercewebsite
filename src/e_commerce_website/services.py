@@ -7,7 +7,9 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from hmac import compare_digest
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, status, UploadFile
+from .config import Settings, get_settings
+from .image_storage import ImageStorage
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -39,6 +41,7 @@ from .schemas import (
     RegisterRequest,
     RefreshTokenRequest,
     TokenResponse,
+    ProductCreate,
 )
 from .security import SecurityService
 
@@ -561,10 +564,15 @@ class PasswordResetService:
 class ProductService:
     """Query and manage products using the current database session."""
 
-    def __init__(self, db: Session) -> None:
-        """Store the database session used by product operations."""
+    def __init__(
+        self,
+        db: Session,
+        image_storage: ImageStorage | None = None,
+    ) -> None:
+        """Store the database session and image storage used by product operations."""
         self._db = db
-
+        self._image_storage = image_storage or ImageStorage(get_settings())
+    
     def list_products(
         self,
         offset: int,
@@ -637,6 +645,7 @@ class ProductService:
     def delete_product(self, product_id: int) -> None:
         """Delete a product, clear cart lines, and retain order snapshots."""
         product = self.get_product(product_id)
+        image_path = product.image_path
         self._db.execute(delete(CartItem).where(CartItem.product_id == product_id))
         self._db.execute(
             update(OrderItem)
@@ -645,6 +654,7 @@ class ProductService:
         )
         self._db.delete(product)
         self._db.commit()
+        self._image_storage.delete(image_path)
 
     def _validate_category(self, category_id: int | None) -> None:
         """Ensure a supplied category identifier refers to an existing category."""
@@ -653,6 +663,35 @@ class ProductService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Category not found",
             )
+            
+    def set_product_image(self, product_id: int, upload: UploadFile) -> Product:
+        """Upload a new product image and replace any previous one."""
+        product = self.get_product(product_id)
+        stored = self._image_storage.save_product_image(product.id, upload)
+        old_path = product.image_path
+        product.image_path = stored.path
+        product.image_url = stored.url
+        try:
+            self._db.commit()
+        except Exception:
+            self._db.rollback()
+            self._image_storage.delete(stored.path)
+            raise
+        self._db.refresh(product)
+        self._image_storage.delete(old_path)
+        return product
+
+    def remove_product_image(self, product_id: int) -> Product:
+        """Remove a product's image from the product and from storage."""
+        product = self.get_product(product_id)
+        old_path = product.image_path
+        product.image_path = None
+        product.image_url = None
+        self._db.commit()
+        self._db.refresh(product)
+        self._image_storage.delete(old_path)
+        return product              
+                
 
     @staticmethod
     def _product_not_found_error() -> HTTPException:
