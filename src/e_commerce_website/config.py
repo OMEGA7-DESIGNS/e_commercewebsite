@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     flutterwave_secret_key: SecretStr | None = None
     flutterwave_webhook_secret_hash: SecretStr | None = None
     flutterwave_redirect_url: str | None = None
+    supabase_url: str | None = None
+    supabase_service_role_key: SecretStr | None = None
+    supabase_storage_bucket: str | None = None
 
 
 @lru_cache

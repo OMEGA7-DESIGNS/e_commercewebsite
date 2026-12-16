@@ -158,6 +158,7 @@ class ProductResponse(BaseModel):
     stock: int
     available_stock: int
     created_at: datetime
+    image_url: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

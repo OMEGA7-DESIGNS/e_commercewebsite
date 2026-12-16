@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status, UploadFile, File
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -82,6 +82,16 @@ def create_product(
     """Create a product; administrator access is required."""
     return service.create_product(payload)
 
+@router.put("/{product_id}/image", response_model=ProductResponse)
+def upload_product_image(
+    product_id: int,
+    file: UploadFile = File(...),
+    service: ProductService = Depends(get_product_service),
+    _: User = Depends(require_admin),
+) -> Product:
+    """Upload or replace a product's image (admin only)."""
+    return service.set_product_image(product_id, file)
+
 
 @router.patch("/{product_id}", response_model=ProductResponse)
 def update_product(
@@ -93,6 +103,15 @@ def update_product(
     """Update selected product fields; administrator access is required."""
     return service.update_product(product_id, payload)
 
+
+@router.delete("/{product_id}/image", response_model=ProductResponse)
+def delete_product_image(
+    product_id: int,
+    service: ProductService = Depends(get_product_service),
+    _: User = Depends(require_admin),
+) -> Product:
+    """Remove a product's image (admin only)."""
+    return service.remove_product_image(product_id)
 
 @router.delete(
     "/{product_id}",

@@ -150,6 +150,9 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+    image_path: Mapped[str | None] = mapped_column(String(255), nullable=True    
+    )
+    image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     @property
     def available_stock(self) -> int:
