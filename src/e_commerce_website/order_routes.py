@@ -105,9 +105,9 @@ def pay_for_order(
     user: User = Depends(get_current_user),
 ) -> PaymentInitiationResponse:
     """Start a payment for the authenticated user's pending order."""
-    return service.initiate_payment(user.id, order_id)
+    return service.initialize_payment(user.id, order_id)
 
-@payment_router.post("/{flutterwave/webhook")
+@payment_router.post("/flutterwave/webhook")
 def flutterwave_webhook(
     payload: FlutterwaveWebhookPayload,
     verif_hash: str | None = Header(default=None, alias="verif-hash"),

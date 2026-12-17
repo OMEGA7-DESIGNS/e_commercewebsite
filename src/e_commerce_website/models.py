@@ -152,8 +152,8 @@ class Product(Base):
     )
     image_path: Mapped[str | None] = mapped_column(String(255), nullable=True    
     )
-    image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
-
+    image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    
     @property
     def available_stock(self) -> int:
         """Return on-hand stock that is not held for pending orders."""
