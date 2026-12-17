@@ -237,7 +237,15 @@ class AuthService:
             self._db.rollback()
             raise self._duplicate_email_error() from None
         self._db.refresh(user)
-        self._email_verification.send_code(user)
+
+        # The account already exists, so a failed email must not fail the signup.
+        try:
+            self._email_verification.send_code(user)
+        except HTTPException:
+            logger.warning(
+                "Account %s was created but the verification email was not sent",
+                user.id,
+            )
         return user
 
     def login(self, payload: LoginRequest) -> TokenResponse:
@@ -905,7 +913,7 @@ class CartService:
     @staticmethod
     def _validate_stock(product: Product, quantity: int) -> None:
         """Reject a cart quantity that exceeds the product's current stock."""
-        if quantity > product.stock:
+        if quantity > product.available_stock:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Requested quantity exceeds available stock",
@@ -931,8 +939,8 @@ class CartService:
                     quantity=cart_item.quantity,
                     unit_price=product.price,
                     line_total=line_total,
-                    available_stock=product.stock,
-                    is_available=product.stock >= cart_item.quantity,
+                    available_stock=product.available_stock,
+                    is_available=product.available_stock >= cart_item.quantity,
                 )
             )
         return CartResponse(items=items, subtotal=subtotal)
