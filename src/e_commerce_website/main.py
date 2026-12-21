@@ -19,7 +19,6 @@ from .rate_limiter import limiter
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Create database tables when the application starts."""
-    create_tables()
     yield
 
 
