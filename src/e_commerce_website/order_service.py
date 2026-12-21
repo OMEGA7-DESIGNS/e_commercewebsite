@@ -86,6 +86,7 @@ def expire_reservations(db: Session, now: datetime | None = None) -> None:
         .values(status="failed", updated_at=current_time)
     )
     db.commit()
+    logger.info("Expired %s unpaid orders", len(expired_orders))
 
 
 class OrderService:
