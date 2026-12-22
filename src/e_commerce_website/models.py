@@ -13,6 +13,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Index,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -150,10 +152,9 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
-    image_path: Mapped[str | None] = mapped_column(String(255), nullable=True    
-    )
+    image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    
+
     @property
     def available_stock(self) -> int:
         """Return on-hand stock that is not held for pending orders."""
@@ -200,6 +201,7 @@ class Order(Base):
     """Store a placed order, payment state, delivery snapshot, and total."""
 
     __tablename__ = "orders"
+
     __table_args__ = (
         CheckConstraint(
             "status IN ('pending', 'processing', 'shipped', 'delivered', "
@@ -211,6 +213,15 @@ class Order(Base):
             name="ck_orders_payment_status",
         ),
         CheckConstraint("total > 0", name="ck_orders_total_positive"),
+        Index("ix_orders_created_at", "created_at"),
+        Index("ix_orders_status_created_at", "status", "created_at"),
+        Index("ix_orders_payment_status_created_at", "payment_status", "created_at"),
+        Index("ix_orders_user_id_created_at", "user_id", "created_at"),
+        Index(
+            "ix_orders_reservation_expires_at",
+            "reservation_expires_at",
+            postgresql_where=text("status = 'pending' AND payment_status = 'unpaid'"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
