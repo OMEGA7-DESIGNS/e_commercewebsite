@@ -65,6 +65,11 @@ class PasswordResetRequest(BaseModel):
 
     email: EmailStr
 
+class ChangePasswordRequest(BaseModel):
+    """Carry the current password and the desired new password."""
+
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+    new_password: SecretStr = Field(min_length=12, max_length=128)
 
 class PasswordResetConfirm(BaseModel):
     """Validate a password-reset code and the replacement password."""
@@ -284,22 +289,24 @@ class OrderItemResponse(BaseModel):
     quantity: int
     unit_price: Decimal
     line_total: Decimal
-
+    
+OrderStatus = Literal[
+    "pending",
+    "processing",
+    "shipped",
+    "delivered",
+    "cancelled",
+    "expired",
+    "payment_review",
+]
+PaymentStatus = Literal["unpaid", "paid", "review", "refunded"]
 
 class OrderResponse(BaseModel):
     """Return an order with its delivery and item snapshots."""
 
     id: int
-    status: Literal[
-        "pending",
-        "processing",
-        "shipped",
-        "delivered",
-        "cancelled",
-        "expired",
-        "payment_review",
-    ]
-    payment_status: Literal["unpaid", "paid", "review", "refunded"]
+    status: OrderStatus
+    payment_status: PaymentStatus
     shipping_address: ShippingAddress
     items: list[OrderItemResponse]
     currency: Literal["NGN"]
@@ -307,7 +314,6 @@ class OrderResponse(BaseModel):
     reservation_expires_at: datetime | None
     payment_review_reason: str | None
     created_at: datetime
-
 
 class PaymentInitiationResponse(BaseModel):
     """Return a Flutterwave hosted checkout link and its local reference."""

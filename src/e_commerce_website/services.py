@@ -293,6 +293,40 @@ class AuthService:
             )
         return RefreshTokenService(self._db, self._security).issue(user.id)
 
+
+    def change_password(
+        self,
+        user_id: int,
+        current_password: str,
+        new_password: str,
+    ) -> None:
+        """Change a user's password and revoke all of their refresh tokens."""
+        user = self._db.scalar(
+            select(User).where(User.id == user_id).with_for_update()
+        )
+        if user is None:
+            raise self._invalid_credentials_error()
+        if not self._security.verify_password(current_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is incorrect",
+            )
+        if self._security.verify_password(new_password, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New password must be different from the current password",
+            )
+
+        user.password_hash = self._security.hash_password(new_password)
+        self._db.execute(
+            update(RefreshToken)
+            .where(
+                RefreshToken.user_id == user.id,
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=datetime.now(UTC))
+        )
+        self._db.commit()
     @staticmethod
     def _invalid_credentials_error() -> HTTPException:
         return HTTPException(
@@ -585,43 +619,43 @@ class ProductService:
         self,
         offset: int,
         limit: int,
-        search: str | None,
-        min_price: Decimal | None,
-        max_price: Decimal | None,
-        in_stock_only: bool,
-        category_id: int | None,
+        search: str | None = None,
+        min_price: Decimal | None = None,
+        max_price: Decimal | None = None,
+        in_stock_only: bool = False,
+        category_id: int | None = None,
+        sort_by: Literal["newest", "price", "name"] = "newest",
+        order: Literal["asc", "desc"] = "desc",
     ) -> list[Product]:
-        """Return paginated products matching the supplied optional filters."""
+        """Return products filtered, sorted and paginated."""
         statement = select(Product)
-        if search and search.strip():
-            escaped_search = (
-                search.strip()
-                .replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_")
-            )
-            search_pattern = f"%{escaped_search}%"
-            statement = statement.where(
-                or_(
-                    Product.name.ilike(search_pattern, escape="\\"),
-                    Product.description.ilike(search_pattern, escape="\\"),
-                )
-            )
+
+        if search:
+            statement = statement.where(Product.name.ilike(f"%{search}%"))
         if min_price is not None:
             statement = statement.where(Product.price >= min_price)
         if max_price is not None:
             statement = statement.where(Product.price <= max_price)
         if in_stock_only:
-            statement = statement.where(Product.stock > 0)
+            statement = statement.where(Product.stock - Product.reserved_stock > 0)
         if category_id is not None:
             statement = statement.where(Product.category_id == category_id)
 
+        sort_columns = {
+            "newest": Product.created_at,
+            "price": Product.price,
+            "name": Product.name,
+        }
+        column = sort_columns[sort_by]
+        direction = column.asc() if order == "asc" else column.desc()
+
         return list(
             self._db.scalars(
-                statement.order_by(Product.id).offset(offset).limit(limit)
+                statement.order_by(direction, Product.id)
+                .offset(offset)
+                .limit(limit)
             ).all()
         )
-
     def get_product(self, product_id: int) -> Product:
         """Return a product by identifier or raise a not-found API error."""
         product = self._db.get(Product, product_id)

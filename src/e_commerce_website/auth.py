@@ -19,8 +19,9 @@ from .schemas import (
     RegisterRequest,
     TokenResponse,
     UserResponse,
+    ChangePasswordRequest
 )
-from .security import get_security_service
+from .security import get_security_service, get_current_user
 from .services import (
     AuthService,
     EmailVerificationService,
@@ -99,6 +100,10 @@ def login(
     """Authenticate a user and return access and refresh tokens."""
     return service.login(payload)
 
+@router.get("/me", response_model=UserResponse)
+def read_current_user(current_user: User = Depends(get_current_user)) -> User:
+    """Return the account of the logged-in user."""
+    return current_user
 
 @router.post(
     "/email-verification/request",
@@ -169,6 +174,20 @@ def request_password_reset(
         message="If an account exists for this email, a reset code will be sent."
     )
 
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("5/minute")
+def change_password(
+    request: Request,
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    service: AuthService = Depends(get_auth_service),
+) -> None:
+    """Change the logged-in user's password and end all refresh sessions."""
+    service.change_password(
+        current_user.id,
+        payload.current_password.get_secret_value(),
+        payload.new_password.get_secret_value(),
+    )
 
 @router.post(
     "/password-reset/confirm",
@@ -183,3 +202,4 @@ def confirm_password_reset(
     """Validate a reset code, change the account password, and invalidate sessions."""
     service.reset_password(payload)
     return PasswordResetResponse(message="Password has been reset.")
+

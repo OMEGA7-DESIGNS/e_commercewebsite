@@ -32,7 +32,8 @@ class Settings(BaseSettings):
     flutterwave_redirect_url: str | None = None
     supabase_url: str | None = None
     supabase_service_role_key: SecretStr | None = None
-    supabase_storage_bucket: str | None = None
+    supabase_storage_bucket: str = "product-images"
+    reservation_ttl_minutes: int = Field(default=30, ge=1, le=1440)
 
 
 @lru_cache

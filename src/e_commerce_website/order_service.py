@@ -92,7 +92,7 @@ def expire_reservations(db: Session, now: datetime | None = None) -> None:
 class OrderService:
     """Place orders, manage fulfillment, and enforce payment and stock rules."""
 
-    RESERVATION_TTL = timedelta(minutes=30)
+
 
     def __init__(
         self,
@@ -101,7 +101,9 @@ class OrderService:
     ) -> None:
         """Store the database session and construct the Flutterwave client."""
         self._db = db
-        self._flutterwave = FlutterwaveClient(settings or get_settings())
+        resolved_settings = settings or get_settings()
+        self._flutterwave = FlutterwaveClient(resolved_settings)
+        self._reservation_ttl = timedelta(minutes=resolved_settings.reservation_ttl_minutes)
 
     def checkout(self, user_id: int, payload: CheckoutRequest) -> OrderResponse:
         """Snapshot a cart and reserve inventory without reducing on-hand stock."""
@@ -159,7 +161,7 @@ class OrderService:
             country=address.country,
             currency="NGN",
             total=total,
-            reservation_expires_at=datetime.now(UTC) + self.RESERVATION_TTL,
+            reservation_expires_at=datetime.now(UTC) + self._reservation_ttl,
         )
         self._db.add(order)
         self._db.flush()

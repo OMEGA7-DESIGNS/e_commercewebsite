@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status, UploadFile, File
 from sqlalchemy.orm import Session
-
+from typing import Literal
 from .database import get_db
 from .models import Category, Product, User
 from .schemas import (
@@ -31,7 +31,6 @@ def get_category_service(db: Session = Depends(get_db)) -> CategoryService:
     """Create the category service for the current request session."""
     return CategoryService(db)
 
-
 @router.get("", response_model=list[ProductResponse])
 def list_products(
     offset: int = Query(default=0, ge=0),
@@ -41,9 +40,11 @@ def list_products(
     max_price: Decimal | None = Query(default=None, ge=0),
     in_stock_only: bool = Query(default=False),
     category_id: int | None = Query(default=None, ge=1),
+    sort_by: Literal["newest", "price", "name"] = Query(default="newest"),
+    order: Literal["asc", "desc"] = Query(default="desc"),
     service: ProductService = Depends(get_product_service),
 ) -> list[Product]:
-    """List products matching search, price, stock, and category filters."""
+    """List products matching search, price, stock and category filters."""
     if min_price is not None and max_price is not None and min_price > max_price:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -57,8 +58,9 @@ def list_products(
         max_price=max_price,
         in_stock_only=in_stock_only,
         category_id=category_id,
+        sort_by=sort_by,
+        order=order,
     )
-
 
 @router.get("/{product_id}", response_model=ProductResponse)
 def get_product(
