@@ -17,7 +17,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-
+from .schemas import OrderStatus, PaymentStatus
 
 class Base(DeclarativeBase):
     """Base class that registers ORM models in shared SQLAlchemy metadata."""
@@ -226,8 +226,8 @@ class Order(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    status: Mapped[str] = mapped_column(String(20), default="pending")
-    payment_status: Mapped[str] = mapped_column(String(20), default="unpaid")
+    status: Mapped[OrderStatus] = mapped_column(String(20), default="pending")
+    payment_status: Mapped[PaymentStatus] = mapped_column(String(20), default="unpaid")
     recipient_name: Mapped[str] = mapped_column(String(200))
     phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     address_line_1: Mapped[str] = mapped_column(String(255))
