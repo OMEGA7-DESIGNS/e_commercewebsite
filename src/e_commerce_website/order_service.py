@@ -1,5 +1,5 @@
 """Transactional checkout and order management business logic."""
-
+from collections import defaultdict
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -535,7 +535,13 @@ class OrderService:
             .offset(offset)
             .limit(limit)
         ).all()
-        return [self._build_response(order) for order in orders]
+        if not orders:
+            return []
+        items_by_order = self._load_items([order.id for order in orders])
+        return [
+            self._build_response(order, items_by_order.get(order.id, []))
+            for order in orders
+        ]
 
     def get_order(self, order_id: int, user_id: int | None = None) -> OrderResponse:
         """Return an order, optionally restricting access to its owning user."""
@@ -620,14 +626,31 @@ class OrderService:
         if order is None:
             raise self._order_not_found_error()
         return order
-
-    def _build_response(self, order: Order) -> OrderResponse:
-        """Build an order response using persisted address and item snapshots."""
-        order_items = self._db.scalars(
+    
+    def _load_items(self, order_ids: list[int]) -> dict[int, list[OrderItem]]:
+        """Load items for many orders in one query, grouped by order ID."""
+        rows = self._db.scalars(
             select(OrderItem)
-            .where(OrderItem.order_id == order.id)
-            .order_by(OrderItem.id)
+            .where(OrderItem.order_id.in_(order_ids))
+            .order_by(OrderItem.order_id, OrderItem.id)
         ).all()
+        grouped: dict[int, list[OrderItem]] = defaultdict(list)
+        for row in rows:
+            grouped[row.order_id].append(row)
+        return grouped
+
+    def _build_response(
+        self,
+        order: Order,
+        order_items: list[OrderItem] | None = None,
+    ) -> OrderResponse:
+        """Build an order response using persisted address and item snapshots."""
+        if order_items is None:
+            order_items = self._db.scalars(
+                select(OrderItem)
+                .where(OrderItem.order_id == order.id)
+                .order_by(OrderItem.id)
+            ).all()
         items = [
             OrderItemResponse(
                 product_id=item.product_id,
